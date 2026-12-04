@@ -1,0 +1,1337 @@
+{
+ "CT": {
+  "1": [
+   {
+    "code": "1001",
+    "category": "Humanities and Social Sciences",
+    "title": "Communication Skills in English"
+   },
+   {
+    "code": "1002",
+    "category": "Basic Science",
+    "title": "Mathematics I"
+   },
+   {
+    "code": "1003",
+    "category": "Basic Science",
+    "title": "Applied Physics I"
+   },
+   {
+    "code": "1004",
+    "category": "Basic Science",
+    "title": "Applied Chemistry"
+   },
+   {
+    "code": "1005",
+    "category": "Engineering Science",
+    "title": "Engineering Graphics"
+   },
+   {
+    "code": "2006",
+    "category": "Basic Science",
+    "title": "Applied Physics Lab"
+   },
+   {
+    "code": "1007",
+    "category": "Basic Science",
+    "title": "Applied Chemistry Lab"
+   },
+   {
+    "code": "1008",
+    "category": "Engineering Science",
+    "title": "Introduction to IT systems Lab"
+   },
+   {
+    "code": "2009",
+    "category": "Engineering Science",
+    "title": "Engineering Workshop Practice"
+   },
+   {
+    "code": "1009",
+    "category": "Humanities and Social Sciences",
+    "title": "Sports and Yoga"
+   }
+  ],
+  "2": [
+   {
+    "code": "2002",
+    "category": "Basic Science",
+    "title": "Mathematics II"
+   },
+   {
+    "code": "2003",
+    "category": "Basic Science",
+    "title": "Applied Physics II"
+   },
+   {
+    "code": "2001",
+    "category": "Common Courses",
+    "title": "Environmental Science"
+   },
+   {
+    "code": "2031",
+    "category": "Engineering Science",
+    "title": "Fundamentals of Electrical and Electronics Engineering"
+   },
+   {
+    "code": "2131",
+    "category": "Engineering Science",
+    "title": "Problem Solving and Programming"
+   },
+   {
+    "code": "2008",
+    "category": "Humanities and Social Sciences",
+    "title": "Communication Skills in English Lab"
+   },
+   {
+    "code": "2006",
+    "category": "Basic Science",
+    "title": "Applied Physics Lab"
+   },
+   {
+    "code": "2039",
+    "category": "Engineering Science",
+    "title": "Fundamentals of Electrical and Electronics Engineering Lab"
+   },
+   {
+    "code": "2139",
+    "category": "Engineering Science",
+    "title": "Problem Solving and Programming Lab"
+   },
+   {
+    "code": "2009",
+    "category": "Engineering Science",
+    "title": "Engineering Workshop Practice"
+   },
+   {
+    "code": "3009",
+    "category": "Common Courses",
+    "title": "Internship I"
+   }
+  ],
+  "3": [
+   {
+    "code": "3131",
+    "category": "Programme Core Courses",
+    "title": "Computer Organisation"
+   },
+   {
+    "code": "3132",
+    "category": "Programme Core Courses",
+    "title": "Programming in C"
+   },
+   {
+    "code": "3133",
+    "category": "Programme Core Courses",
+    "title": "Database Management Systems"
+   },
+   {
+    "code": "3134",
+    "category": "Programme Core Courses",
+    "title": "Digital Computer Fundamentals"
+   },
+   {
+    "code": "3135",
+    "category": "Programme Core Courses",
+    "title": "Programming in C Lab"
+   },
+   {
+    "code": "3136",
+    "category": "Programme Core Courses",
+    "title": "Database Management System Lab"
+   },
+   {
+    "code": "3137",
+    "category": "Programme Core Courses",
+    "title": "Digital Computer Fundamentals Lab"
+   },
+   {
+    "code": "3138",
+    "category": "Programme Core Courses",
+    "title": "Web Technology Lab"
+   },
+   {
+    "code": "3139",
+    "category": "Programme Core Courses",
+    "title": "Computer System Hardware Lab"
+   }
+  ],
+  "4": [
+   {
+    "code": "4131",
+    "category": "Programme Core Coures",
+    "title": "Object Oriented Programming"
+   },
+   {
+    "code": "4132",
+    "category": "Programme Core Coures",
+    "title": "Computer Communication and Networks"
+   },
+   {
+    "code": "4133",
+    "category": "Programme Core Coures",
+    "title": "Data Structures"
+   },
+   {
+    "code": "4001",
+    "category": "Common Courses",
+    "title": "Community Skills in Indian Knowledge System"
+   },
+   {
+    "code": "4136",
+    "category": "Programme Core Courses",
+    "title": "Object Oriented Programming Lab"
+   },
+   {
+    "code": "4137",
+    "category": "Programme Core Courses",
+    "title": "Web Programming Lab"
+   },
+   {
+    "code": "4138",
+    "category": "Programme Core Courses",
+    "title": "Data Structures Lab"
+   },
+   {
+    "code": "4139",
+    "category": "Programme Core Courses",
+    "title": "Application Development Lab"
+   },
+   {
+    "code": "4009",
+    "category": "Minor Project",
+    "title": "Minor Project"
+   }
+  ],
+  "5": [
+   {
+    "code": "5002",
+    "category": "Common Courses",
+    "title": "Project Management and Software Engineering"
+   },
+   {
+    "code": "5131",
+    "category": "Programme core course",
+    "title": "Embedded System and Real-Time Operating System"
+   },
+   {
+    "code": "5132",
+    "category": "Programme core course",
+    "title": "Operating System"
+   },
+   {
+    "code": "5137",
+    "category": "Programme core course",
+    "title": "Embedded Systems and Real-Time Operating System Lab"
+   },
+   {
+    "code": "5138",
+    "category": "Programme core course",
+    "title": "System Administration Lab"
+   },
+   {
+    "code": "5008",
+    "category": "Seminar",
+    "title": "Seminar"
+   },
+   {
+    "code": "6009",
+    "category": "Major Project",
+    "title": "Major Project"
+   }
+  ],
+  "6": [
+   {
+    "code": "6001",
+    "category": "Humanities and Social Sciences",
+    "title": "Entrepreneurship and Startup"
+   },
+   {
+    "code": "6002",
+    "category": "Common Courses",
+    "title": "Indian Constitution"
+   },
+   {
+    "code": "6137",
+    "category": "Programme core course",
+    "title": "Computer Network Engineering Lab"
+   },
+   {
+    "code": "6138",
+    "category": "Programme core course",
+    "title": "Smart Device Programming Lab"
+   },
+   {
+    "code": "6009",
+    "category": "Major Project",
+    "title": "Major Project"
+   }
+  ]
+ },
+ "ME": {
+  "1": [
+   {
+    "code": "1001",
+    "category": "Humanities and Social Sciences",
+    "title": "Communication Skills in English"
+   },
+   {
+    "code": "1002",
+    "category": "Basic Science",
+    "title": "Mathematics I"
+   },
+   {
+    "code": "1003",
+    "category": "Basic Science",
+    "title": "Applied Physics I"
+   },
+   {
+    "code": "1004",
+    "category": "Basic Science",
+    "title": "Applied Chemistry"
+   },
+   {
+    "code": "1005",
+    "category": "Engineering Science",
+    "title": "Engineering Graphics"
+   },
+   {
+    "code": "2006",
+    "category": "Basic Science",
+    "title": "Applied Physics Lab"
+   },
+   {
+    "code": "1007",
+    "category": "Basic Science",
+    "title": "Applied Chemistry Lab"
+   },
+   {
+    "code": "1008",
+    "category": "Engineering Science",
+    "title": "Introduction to IT systems Lab"
+   },
+   {
+    "code": "2009",
+    "category": "Engineering Science",
+    "title": "Engineering Workshop Practice"
+   },
+   {
+    "code": "1009",
+    "category": "Humanities and Social Sciences",
+    "title": "Sports and Yoga"
+   }
+  ],
+  "2": [
+   {
+    "code": "2002",
+    "category": "Basic Science",
+    "title": "Mathematics II"
+   },
+   {
+    "code": "2003",
+    "category": "Basic Science",
+    "title": "Applied Physics II"
+   },
+   {
+    "code": "2001",
+    "category": "Common Courses",
+    "title": "Environmental Science"
+   },
+   {
+    "code": "2021",
+    "category": "Engineering Science",
+    "title": "Engineering Mechanics"
+   },
+   {
+    "code": "2022",
+    "category": "Engineering Science",
+    "title": "Manufacturing Technology"
+   },
+   {
+    "code": "2008",
+    "category": "Humanities and Social Sciences",
+    "title": "Communication Skills in English Lab"
+   },
+   {
+    "code": "2006",
+    "category": "Basic Science",
+    "title": "Applied Physics Lab"
+   },
+   {
+    "code": "2029",
+    "category": "Engineering Science",
+    "title": "Engineering Mechanics Lab"
+   },
+   {
+    "code": "2028",
+    "category": "Engineering Science",
+    "title": "Basic CAD Lab"
+   },
+   {
+    "code": "2009",
+    "category": "Engineering Science",
+    "title": "Engineering Workshop Practice"
+   },
+   {
+    "code": "3009",
+    "category": "Common Courses",
+    "title": "Internship I"
+   }
+  ],
+  "3": [
+   {
+    "code": "3021",
+    "category": "Programme Core Course",
+    "title": "Strength of Materials"
+   },
+   {
+    "code": "3022",
+    "category": "Programme Core Course",
+    "title": "Material Science and Metrology"
+   },
+   {
+    "code": "3023",
+    "category": "Programme Core Course",
+    "title": "Machine Tools"
+   },
+   {
+    "code": "3024",
+    "category": "Programme Core Course",
+    "title": "Fundamentals of Electrical Engineering"
+   },
+   {
+    "code": "3025",
+    "category": "Programme Core Course",
+    "title": "Machine Drawing"
+   },
+   {
+    "code": "3026",
+    "category": "Programme Core Course",
+    "title": "Material Testing and Metallography Lab"
+   },
+   {
+    "code": "3027",
+    "category": "Programme Core Course",
+    "title": "Mechanical Workshop III"
+   },
+   {
+    "code": "3028",
+    "category": "Programme Core Course",
+    "title": "Electrical and Electronics Lab"
+   },
+   {
+    "code": "3029",
+    "category": "Programme Core Course",
+    "title": "Advanced CADD Lab"
+   }
+  ],
+  "4": [
+   {
+    "code": "4021",
+    "category": "Programme Core Course",
+    "title": "Thermal Engineering"
+   },
+   {
+    "code": "4022",
+    "category": "Programme Core Course",
+    "title": "Fluid Mechanics and Hydraulic Machines"
+   },
+   {
+    "code": "4023",
+    "category": "Programme Core Course",
+    "title": "Automobile Engineering"
+   },
+   {
+    "code": "4001",
+    "category": "Common Course",
+    "title": "Community Skills in Indian Knowledge System"
+   },
+   {
+    "code": "4024",
+    "category": "Programme Core Course",
+    "title": "Industrial Engineering"
+   },
+   {
+    "code": "4027",
+    "category": "Programme Core Course",
+    "title": "Thermal Engineering Lab"
+   },
+   {
+    "code": "4028",
+    "category": "Programme Core Course",
+    "title": "Fluid Mechanics Lab (Mechanical)"
+   },
+   {
+    "code": "4029",
+    "category": "Programme Core Course",
+    "title": "Mechanical Workshop IV"
+   },
+   {
+    "code": "4009",
+    "category": "Minor Project",
+    "title": "Minor Project"
+   }
+  ],
+  "5": [
+   {
+    "code": "5001",
+    "category": "Common Courses",
+    "title": "Industrial Management and Safety"
+   },
+   {
+    "code": "5021",
+    "category": "Programme core course",
+    "title": "Design of Machine Elements"
+   },
+   {
+    "code": "5022",
+    "category": "Programme core course",
+    "title": "Refrigeration and Air Conditioning"
+   },
+   {
+    "code": "5027",
+    "category": "Programme core course",
+    "title": "Machine Shop Practice"
+   },
+   {
+    "code": "5028",
+    "category": "Programme core course",
+    "title": "Hydraulic Machines Lab"
+   },
+   {
+    "code": "5008",
+    "category": "Seminar",
+    "title": "Seminar"
+   },
+   {
+    "code": "6009",
+    "category": "Major Project",
+    "title": "Major Project"
+   }
+  ],
+  "6": [
+   {
+    "code": "6001",
+    "category": "Humanities and Social Sciences",
+    "title": "Entrepreneurship and Startup"
+   },
+   {
+    "code": "6002",
+    "category": "Common Courses",
+    "title": "Indian Constitution"
+   },
+   {
+    "code": "6027",
+    "category": "Programme core course",
+    "title": "Production Software Lab"
+   },
+   {
+    "code": "6028",
+    "category": "Programme core course",
+    "title": "Refrigeration and Air Conditioning Lab"
+   },
+   {
+    "code": "6009",
+    "category": "Major Project",
+    "title": "Major Project"
+   }
+  ]
+ },
+ "EE": {
+  "1": [
+   {
+    "code": "1001",
+    "category": "Humanities and Social Sciences",
+    "title": "Communication Skills in English"
+   },
+   {
+    "code": "1002",
+    "category": "Basic Science",
+    "title": "Mathematics I"
+   },
+   {
+    "code": "1003",
+    "category": "Basic Science",
+    "title": "Applied Physics I"
+   },
+   {
+    "code": "1004",
+    "category": "Basic Science",
+    "title": "Applied Chemistry"
+   },
+   {
+    "code": "1005",
+    "category": "Engineering Science",
+    "title": "Engineering Graphics"
+   },
+   {
+    "code": "2006",
+    "category": "Basic Science",
+    "title": "Applied Physics Lab"
+   },
+   {
+    "code": "1007",
+    "category": "Basic Science",
+    "title": "Applied Chemistry Lab"
+   },
+   {
+    "code": "1008",
+    "category": "Engineering Science",
+    "title": "Introduction to IT systems Lab"
+   },
+   {
+    "code": "2009",
+    "category": "Engineering Science",
+    "title": "Engineering Workshop Practice"
+   },
+   {
+    "code": "1009",
+    "category": "Humanities and Social Sciences",
+    "title": "Sports and Yoga"
+   }
+  ],
+  "2": [
+   {
+    "code": "2002",
+    "category": "Basic Science",
+    "title": "Mathematics II"
+   },
+   {
+    "code": "2003",
+    "category": "Basic Science",
+    "title": "Applied Physics II"
+   },
+   {
+    "code": "2001",
+    "category": "Common Courses",
+    "title": "Environmental Science"
+   },
+   {
+    "code": "2031",
+    "category": "Engineering Science",
+    "title": "Fundamentals of Electrical and Electronics Engineering"
+   },
+   {
+    "code": "2032",
+    "category": "Engineering Science",
+    "title": "Elementary Concepts of Electrical Systems"
+   },
+   {
+    "code": "2008",
+    "category": "Humanities and Social Sciences",
+    "title": "Communication Skills in English Lab"
+   },
+   {
+    "code": "2006",
+    "category": "Basic Science",
+    "title": "Applied Physics Lab"
+   },
+   {
+    "code": "2039",
+    "category": "Engineering Science",
+    "title": "Fundamentals of Electrical and Electronics Engineering Lab"
+   },
+   {
+    "code": "2038",
+    "category": "Engineering Science",
+    "title": "Engineering Graphics using CAD software"
+   },
+   {
+    "code": "2009",
+    "category": "Engineering Science",
+    "title": "Engineering Workshop Practice"
+   },
+   {
+    "code": "3009",
+    "category": "Common Courses",
+    "title": "Internship I"
+   }
+  ],
+  "3": [
+   {
+    "code": "3031",
+    "category": "Programme Core Course",
+    "title": "Analog and Digital Circuits"
+   },
+   {
+    "code": "3032",
+    "category": "Programme Core Course",
+    "title": "DC Machines and Traction Motors"
+   },
+   {
+    "code": "3033",
+    "category": "Programme Core Course",
+    "title": "Fundamentals of Electric Circuits"
+   },
+   {
+    "code": "3034",
+    "category": "Programme Core Course",
+    "title": "Electrical and Electronics Measuring Instruments"
+   },
+   {
+    "code": "3035",
+    "category": "Programme Core Course",
+    "title": "Mechanical Engineering"
+   },
+   {
+    "code": "3036",
+    "category": "Programme Core Course",
+    "title": "DC Machines Lab"
+   },
+   {
+    "code": "3037",
+    "category": "Programme Core Course",
+    "title": "Electrical Measurements Lab"
+   },
+   {
+    "code": "3038",
+    "category": "Programme Core Course",
+    "title": "Electrical Workshop Practice"
+   },
+   {
+    "code": "3039",
+    "category": "Programme Core Course",
+    "title": "Mechanical Engineering Lab"
+   }
+  ],
+  "4": [
+   {
+    "code": "4031",
+    "category": "Programme Core Course",
+    "title": "Electronics Devices and Circuits"
+   },
+   {
+    "code": "4032",
+    "category": "Programme Core Course",
+    "title": "Electrical Installation Design and Estimation"
+   },
+   {
+    "code": "4033",
+    "category": "Programme Core Course",
+    "title": "Induction Machines"
+   },
+   {
+    "code": "4001",
+    "category": "Common Courses",
+    "title": "Community Skills in Indian Knowledge System"
+   },
+   {
+    "code": "4036",
+    "category": "Programme Core Course",
+    "title": "Electronics Lab"
+   },
+   {
+    "code": "4037",
+    "category": "Programme Core Course",
+    "title": "Induction Machines Lab"
+   },
+   {
+    "code": "4038",
+    "category": "Programme Core Course",
+    "title": "Domestic Appliances Repair and Maintenance Workshop"
+   },
+   {
+    "code": "4039",
+    "category": "Programme Core Course",
+    "title": "Professional Practice Lab"
+   },
+   {
+    "code": "4009",
+    "category": "Minor Project",
+    "title": "Minor Project"
+   }
+  ],
+  "5": [
+   {
+    "code": "5001",
+    "category": "Common Courses",
+    "title": "Industrial Management and Safety"
+   },
+   {
+    "code": "5031",
+    "category": "Programme core course",
+    "title": "Synchronous Machines & FHP Motors"
+   },
+   {
+    "code": "5032",
+    "category": "Programme core course",
+    "title": "Electricity Generation, Transmission & Distribution"
+   },
+   {
+    "code": "5037",
+    "category": "Programme core course",
+    "title": "Synchronous Machines Lab"
+   },
+   {
+    "code": "5038",
+    "category": "Programme core course",
+    "title": "Industrial Electrical Engineering Lab"
+   },
+   {
+    "code": "5008",
+    "category": "Seminar",
+    "title": "Seminar"
+   },
+   {
+    "code": "6009",
+    "category": "Major Project",
+    "title": "Major Project"
+   }
+  ],
+  "6": [
+   {
+    "code": "6001",
+    "category": "Humanities and Social Sciences",
+    "title": "Entrepreneurship and Startup"
+   },
+   {
+    "code": "6002",
+    "category": "Common Courses",
+    "title": "Indian Constitution"
+   },
+   {
+    "code": "6037",
+    "category": "Programme core course",
+    "title": "Electrical Computer Aided Drafting Lab"
+   },
+   {
+    "code": "6038",
+    "category": "Programme core course",
+    "title": "Industrial Automation Lab"
+   },
+   {
+    "code": "6009",
+    "category": "Major Project",
+    "title": "Major Project"
+   }
+  ]
+ },
+ "EC": {
+  "1": [
+   {
+    "code": "1001",
+    "category": "Humanities and Social Sciences",
+    "title": "Communication Skills in English"
+   },
+   {
+    "code": "1002",
+    "category": "Basic Science",
+    "title": "Mathematics I"
+   },
+   {
+    "code": "1003",
+    "category": "Basic Science",
+    "title": "Applied Physics I"
+   },
+   {
+    "code": "1004",
+    "category": "Basic Science",
+    "title": "Applied Chemistry"
+   },
+   {
+    "code": "1005",
+    "category": "Engineering Science",
+    "title": "Engineering Graphics"
+   },
+   {
+    "code": "2006",
+    "category": "Basic Science",
+    "title": "Applied Physics Lab"
+   },
+   {
+    "code": "1007",
+    "category": "Basic Science",
+    "title": "Applied Chemistry Lab"
+   },
+   {
+    "code": "1008",
+    "category": "Engineering Science",
+    "title": "Introduction to IT systems Lab"
+   },
+   {
+    "code": "2009",
+    "category": "Engineering Science",
+    "title": "Engineering Workshop Practice"
+   },
+   {
+    "code": "1009",
+    "category": "Humanities and Social Sciences",
+    "title": "Sports and Yoga"
+   }
+  ],
+  "2": [
+   {
+    "code": "2002",
+    "category": "Basic Science",
+    "title": "Mathematics II"
+   },
+   {
+    "code": "2003",
+    "category": "Basic Science",
+    "title": "Applied Physics II"
+   },
+   {
+    "code": "2001",
+    "category": "Common Courses",
+    "title": "Environmental Science"
+   },
+   {
+    "code": "2031",
+    "category": "Engineering Science",
+    "title": "Fundamentals of Electrical and Electronics Engineering"
+   },
+   {
+    "code": "2041",
+    "category": "Engineering Science",
+    "title": "Basic Electronics"
+   },
+   {
+    "code": "2008",
+    "category": "Humanities and Social Sciences",
+    "title": "Communication Skills in English Lab"
+   },
+   {
+    "code": "2006",
+    "category": "Basic Science",
+    "title": "Applied Physics Lab"
+   },
+   {
+    "code": "2039",
+    "category": "Engineering Science",
+    "title": "Fundamentals of Electrical and Electronics Engineering Lab"
+   },
+   {
+    "code": "2049",
+    "category": "Engineering Science",
+    "title": "Electronics Tinkering Workshop"
+   },
+   {
+    "code": "2009",
+    "category": "Engineering Science",
+    "title": "Engineering Workshop Practice"
+   },
+   {
+    "code": "3009",
+    "category": "Common Courses",
+    "title": "Internship I"
+   }
+  ],
+  "3": [
+   {
+    "code": "3041",
+    "category": "Programme Core Course",
+    "title": "Electric Circuits and Networks"
+   },
+   {
+    "code": "3042",
+    "category": "Programme Core Course",
+    "title": "Principles of Electronic Communication"
+   },
+   {
+    "code": "3043",
+    "category": "Programme Core Course",
+    "title": "Electronic Circuits"
+   },
+   {
+    "code": "3044",
+    "category": "Programme Core Course",
+    "title": "Digital Electronics"
+   },
+   {
+    "code": "3045",
+    "category": "Programme Core Course",
+    "title": "Fundamentals of C Programming"
+   },
+   {
+    "code": "3046",
+    "category": "Programme Core Course",
+    "title": "Principles of Electronic Communication Lab"
+   },
+   {
+    "code": "3047",
+    "category": "Programme Core Course",
+    "title": "Electronic Circuits Lab"
+   },
+   {
+    "code": "3048",
+    "category": "Programme Core Course",
+    "title": "Digital Electronics Lab"
+   },
+   {
+    "code": "3049",
+    "category": "Programme Core Course",
+    "title": "Fundamentals of C Programming Lab"
+   }
+  ],
+  "4": [
+   {
+    "code": "4041",
+    "category": "Programme Core Course",
+    "title": "Microcontroller and Applications"
+   },
+   {
+    "code": "4042",
+    "category": "Programme Core Course",
+    "title": "Electronic Measurements and Instrumentation"
+   },
+   {
+    "code": "4043",
+    "category": "Programme Core Course",
+    "title": "Linear Integrated Circuits"
+   },
+   {
+    "code": "4001",
+    "category": "Common Course",
+    "title": "Community Skills in Indian Knowledge System"
+   },
+   {
+    "code": "4046",
+    "category": "Programme Core Course",
+    "title": "Microcontroller and Applications Lab"
+   },
+   {
+    "code": "4047",
+    "category": "Programme Core Course",
+    "title": "Linear Integrated Circuits Lab"
+   },
+   {
+    "code": "4048",
+    "category": "Programme Core Course",
+    "title": "PCB and Prototyping Workshop"
+   },
+   {
+    "code": "4049",
+    "category": "Programme Core Course",
+    "title": "Python Programming Lab"
+   },
+   {
+    "code": "4009",
+    "category": "Minor Project",
+    "title": "Minor Project"
+   }
+  ],
+  "5": [
+   {
+    "code": "5001",
+    "category": "Common Courses",
+    "title": "Industrial Management and Safety"
+   },
+   {
+    "code": "5201",
+    "category": "Programme core course",
+    "title": "Signals and Systems"
+   },
+   {
+    "code": "5209",
+    "category": "Programme core course",
+    "title": "Verilog HDL & PLD Lab"
+   },
+   {
+    "code": "5008",
+    "category": "Seminar",
+    "title": "Seminar"
+   },
+   {
+    "code": "6009",
+    "category": "Major Project",
+    "title": "Major Project"
+   }
+  ],
+  "6": [
+   {
+    "code": "6001",
+    "category": "Humanities and Social Sciences",
+    "title": "Entrepreneurship and Startup"
+   },
+   {
+    "code": "6002",
+    "category": "Common Courses",
+    "title": "Indian Constitution"
+   },
+   {
+    "code": "6047",
+    "category": "Programme core course",
+    "title": "Simulation Lab With Numerical Software"
+   },
+   {
+    "code": "6048",
+    "category": "Programme core course",
+    "title": "Computer Hardware and Data Communication Lab"
+   },
+   {
+    "code": "6009",
+    "category": "Major Project",
+    "title": "Major Project"
+   }
+  ]
+ },
+ "CE": {
+  "1": [
+   {
+    "code": "1001",
+    "category": "Humanities and Social Sciences",
+    "title": "Communication Skills in English"
+   },
+   {
+    "code": "1002",
+    "category": "Basic Science",
+    "title": "Mathematics I"
+   },
+   {
+    "code": "1003",
+    "category": "Basic Science",
+    "title": "Applied Physics I"
+   },
+   {
+    "code": "1004",
+    "category": "Basic Science",
+    "title": "Applied Chemistry"
+   },
+   {
+    "code": "1005",
+    "category": "Engineering Science",
+    "title": "Engineering Graphics"
+   },
+   {
+    "code": "2006",
+    "category": "Basic Science",
+    "title": "Applied Physics Lab"
+   },
+   {
+    "code": "1007",
+    "category": "Basic Science",
+    "title": "Applied Chemistry Lab"
+   },
+   {
+    "code": "1008",
+    "category": "Engineering Science",
+    "title": "Introduction to IT systems Lab"
+   },
+   {
+    "code": "2009",
+    "category": "Engineering Science",
+    "title": "Engineering Workshop Practice"
+   },
+   {
+    "code": "1009",
+    "category": "Humanities and Social Sciences",
+    "title": "Sports and Yoga"
+   }
+  ],
+  "2": [
+   {
+    "code": "2002",
+    "category": "Basic Science",
+    "title": "Mathematics II"
+   },
+   {
+    "code": "2003",
+    "category": "Basic Science",
+    "title": "Applied Physics II"
+   },
+   {
+    "code": "2001",
+    "category": "Common Courses",
+    "title": "Environmental Science"
+   },
+   {
+    "code": "2021",
+    "category": "Engineering Science",
+    "title": "Engineering Mechanics"
+   },
+   {
+    "code": "2011",
+    "category": "Engineering Science",
+    "title": "Basic Surveying"
+   },
+   {
+    "code": "2008",
+    "category": "Humanities and Social Sciences",
+    "title": "Communication Skills in English Lab"
+   },
+   {
+    "code": "2006",
+    "category": "Basic Science",
+    "title": "Applied Physics Lab"
+   },
+   {
+    "code": "2029",
+    "category": "Engineering Science",
+    "title": "Engineering Mechanics Lab"
+   },
+   {
+    "code": "2019",
+    "category": "Engineering Science",
+    "title": "Basic Surveying Lab"
+   },
+   {
+    "code": "2009",
+    "category": "Engineering Science",
+    "title": "Engineering Workshop Practice"
+   },
+   {
+    "code": "3009",
+    "category": "Common Courses",
+    "title": "Internship I"
+   }
+  ],
+  "3": [
+   {
+    "code": "3011",
+    "category": "Programme core course",
+    "title": "Advanced Surveying"
+   },
+   {
+    "code": "3012",
+    "category": "Programme core course",
+    "title": "Concrete Technology"
+   },
+   {
+    "code": "3013",
+    "category": "Programme core course",
+    "title": "Building Construction and Construction Materials"
+   },
+   {
+    "code": "3014",
+    "category": "Programme core course",
+    "title": "Theory of Structures"
+   },
+   {
+    "code": "3015",
+    "category": "Programme core course",
+    "title": "Concrete Technology Lab"
+   },
+   {
+    "code": "3016",
+    "category": "Programme core course",
+    "title": "Surveying Lab"
+   },
+   {
+    "code": "3017",
+    "category": "Programme core course",
+    "title": "Construction Materials Lab"
+   },
+   {
+    "code": "3018",
+    "category": "Programme core course",
+    "title": "Building Drawing and Estimation Lab"
+   },
+   {
+    "code": "3019",
+    "category": "Programme core course",
+    "title": "CAD Lab"
+   }
+  ],
+  "4": [
+   {
+    "code": "4011",
+    "category": "Programme core course",
+    "title": "Geotechnical Engineering"
+   },
+   {
+    "code": "4012",
+    "category": "Programme core course",
+    "title": "Hydraulics and Irrigation Engineering"
+   },
+   {
+    "code": "4013",
+    "category": "Programme core course",
+    "title": "Estimating and Costing"
+   },
+   {
+    "code": "4001",
+    "category": "Common Courses",
+    "title": "Community Skills in Indian Knowledge System"
+   },
+   {
+    "code": "4016",
+    "category": "Programme core course",
+    "title": "Advanced Surveying Lab"
+   },
+   {
+    "code": "4017",
+    "category": "Programme core course",
+    "title": "Hydraulics and Irrigation Engineering Lab"
+   },
+   {
+    "code": "4018",
+    "category": "Programme core course",
+    "title": "Estimating and Costing Lab"
+   },
+   {
+    "code": "4019",
+    "category": "Programme core course",
+    "title": "Geotechnical Engineering Lab"
+   },
+   {
+    "code": "4009",
+    "category": "Minor project",
+    "title": "Minor Project"
+   }
+  ],
+  "5": [
+   {
+    "code": "5017",
+    "category": "Programme Core Course",
+    "title": "Transportation Engineering Lab"
+   },
+   {
+    "code": "5018",
+    "category": "Programme Core Course",
+    "title": "Structural Engineering Drawing Lab"
+   },
+   {
+    "code": "5011",
+    "category": "Common Course",
+    "title": "Construction Management and Safety Engineering"
+   },
+   {
+    "code": "5012",
+    "category": "Programme Core Course",
+    "title": "Design of Steel and RCC Structures"
+   },
+   {
+    "code": "5013",
+    "category": "Programme core course",
+    "title": "Transportation Engineering"
+   },
+   {
+    "code": "5008",
+    "category": "Seminar",
+    "title": "Seminar"
+   },
+   {
+    "code": "6009",
+    "category": "Major Project",
+    "title": "Major Project"
+   }
+  ],
+  "6": [
+   {
+    "code": "6001",
+    "category": "Humanities and Social Sciences",
+    "title": "Entrepreneurship and Startup"
+   },
+   {
+    "code": "6002",
+    "category": "Common Courses",
+    "title": "Indian Constitution"
+   },
+   {
+    "code": "6017",
+    "category": "Programme core course",
+    "title": "Computer Application Lab"
+   },
+   {
+    "code": "6018",
+    "category": "Programme core course",
+    "title": "Material Testing Lab (CE)"
+   },
+   {
+    "code": "6009",
+    "category": "Major Project",
+    "title": "Major Project"
+   }
+  ]
+ }
+}

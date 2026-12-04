@@ -1,0 +1,198 @@
+@import "tailwindcss";
+
+/* Class-based dark mode (toggled by next-themes). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #f6f8fc;
+  --bg-2: #edf2fa;
+  --surface: #ffffff;
+  --surface-2: #f3f6fc;
+  --line: #dde5f0;
+  --line-strong: #c3d0e5;
+  --ink: #0a1220;
+  --muted: #52627c;
+  --brand: #1d4ed8;
+  --brand-2: #0891b2;
+  --brand-ink: #ffffff;
+  --success: #047857;
+  --warning: #b45309;
+  --danger: #dc2626;
+  --glow: rgba(29, 78, 216, 0.14);
+}
+
+.dark {
+  --bg: #09090b;
+  --bg-2: #0c0c0f;
+  --surface: #101014;
+  --surface-2: #17171c;
+  --line: #26262d;
+  --line-strong: #3a3a44;
+  --ink: #f4f4f5;
+  --muted: #b4b4bd;
+  --brand: #22d3ee;
+  --brand-2: #38bdf8;
+  --brand-ink: #04101f;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --glow: rgba(34, 211, 238, 0.18);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-2: var(--bg-2);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-brand: var(--brand);
+  --color-brand-2: var(--brand-2);
+  --color-brand-ink: var(--brand-ink);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--brand) 30%, transparent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .container-page {
+    @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
+  }
+
+  .surface-card {
+    @apply rounded-2xl border border-line bg-surface;
+  }
+
+  .glass {
+    @apply backdrop-blur-xl;
+    background: color-mix(in oklab, var(--surface) 80%, transparent);
+  }
+
+  .eyebrow {
+    @apply font-mono text-xs font-medium tracking-[0.18em] uppercase text-brand;
+  }
+
+  .gradient-text {
+    background-image: linear-gradient(100deg, var(--brand) 0%, var(--brand-2) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .grid-bg {
+    background-image:
+      linear-gradient(to right, color-mix(in oklab, var(--line) 70%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in oklab, var(--line) 70%, transparent) 1px, transparent 1px);
+    background-size: 48px 48px;
+    -webkit-mask-image: radial-gradient(ellipse 75% 65% at 50% 25%, #000 25%, transparent 100%);
+    mask-image: radial-gradient(ellipse 75% 65% at 50% 25%, #000 25%, transparent 100%);
+  }
+
+  .field {
+    @apply w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink transition-colors placeholder:text-muted/70 focus:border-brand focus:outline-none disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .field-label {
+    @apply mb-1.5 block text-sm font-medium text-ink;
+  }
+}
+
+@keyframes float-slow {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+.animate-float-slow {
+  animation: float-slow 7s ease-in-out infinite;
+}
+
+/* Reveal elements (ScrollReveal, StaggerItem) fade in from opacity 0. They are
+   only hidden when MotionBootstrap has flagged the document as script-enabled,
+   so without scripts every page renders fully visible. Framer Motion animates
+   them to opacity 1 and leaves that value inline. */
+.motion-ready [data-reveal] {
+  opacity: 0;
+}
+
+/* Safety net: if the client bundle never hydrates, reveal elements would stay
+   hidden and mount-slide elements would stay offset. Settle both after a few
+   seconds; HydrationMarker sets data-hydrated on <html>, which switches this
+   off before it can start. */
+html.motion-ready:not([data-hydrated]) [data-reveal],
+html.motion-ready:not([data-hydrated]) [data-motion] {
+  animation: reveal-fallback 0.4s ease-out 4s both;
+}
+
+@keyframes reveal-fallback {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Accessibility: honour the user's reduced-motion preference. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-delay: 0s !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  /* Framer Motion writes opacity and transform inline. Settle them to their
+     final state so content is readable immediately, even before hydration. */
+  [data-reveal],
+  [data-motion],
+  [data-parallax] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
