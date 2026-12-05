@@ -1,11 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CheckCircle2, Eye, EyeOff, Lock, Plus, Search, Trash2, Unlock, XCircle } from "lucide-react";
+import Link from "next/link";
+import { CheckCircle2, ExternalLink, Eye, EyeOff, Lock, Plus, Rss, RotateCcw, Search, Trash2, Unlock, XCircle } from "lucide-react";
 import { RESOURCE_KIND_LABEL, useAdminAction } from "@/components/admin/admin-helpers";
+import { NotificationSyncCard } from "@/components/admin/notification-sync-card";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Alert, EmptyState, Spinner } from "@/components/ui/feedback";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
@@ -15,7 +17,8 @@ import type { Database } from "@/lib/database.types";
 import { NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_LABELS, REPORT_REASON_LABELS, ROLE_LABELS } from "@/lib/constants";
 import type { AdminOverview } from "@/lib/queries";
 import type { AppRole, Catalog, ModerationLog, Profile, Report, UniversityNotification, Video } from "@/lib/types";
-import { formatDate, formatDateTime, friendlyError } from "@/lib/utils";
+import type { NotificationSyncExclusion, NotificationSyncRun, NotificationSyncSettings } from "@/lib/sbte/shared";
+import { formatDate, formatDateTime, friendlyError, timeAgo } from "@/lib/utils";
 import { notificationSchema } from "@/lib/validations";
 
 // ------------------------------------------------------------------ videos ----
@@ -117,9 +120,17 @@ export function AdminVideosPanel({ videos, onDone }: { videos: Video[]; onDone: 
 // ----------------------------------------------------------- notifications ----
 export function AdminNotificationsPanel({
   notifications,
+  syncRuns,
+  syncExclusions,
+  syncSettings,
+  role,
   onDone,
 }: {
   notifications: UniversityNotification[];
+  syncRuns: NotificationSyncRun[];
+  syncExclusions: NotificationSyncExclusion[];
+  syncSettings: NotificationSyncSettings;
+  role: AppRole;
   onDone: () => void;
 }) {
   const run = useAdminAction();
@@ -133,6 +144,28 @@ export function AdminNotificationsPanel({
   const [publishedOn, setPublishedOn] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [originFilter, setOriginFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return notifications.filter((notification) => {
+      if (statusFilter !== "all" && notification.status !== statusFilter) return false;
+      if (originFilter === "sbte" && !notification.external_id) return false;
+      if (originFilter === "manual" && (notification.external_id || !notification.is_official)) return false;
+      if (originFilter === "community" && notification.is_official) return false;
+      if (categoryFilter !== "all" && notification.category !== categoryFilter) return false;
+      if (!q) return true;
+      return (
+        notification.title.toLowerCase().includes(q) ||
+        (notification.reference_no ?? "").toLowerCase().includes(q) ||
+        notification.source_name.toLowerCase().includes(q) ||
+        (notification.body ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [notifications, query, statusFilter, originFilter, categoryFilter]);
 
   async function publish(event: React.FormEvent) {
     event.preventDefault();
@@ -169,16 +202,27 @@ export function AdminNotificationsPanel({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      <NotificationSyncCard
+        runs={syncRuns}
+        exclusions={syncExclusions}
+        settings={syncSettings}
+        role={role}
+        onDone={onDone}
+      />
+
       <Alert variant="info">
-        Publish only what you have checked against the original source. The source link is required so students can verify
-        it themselves. PolyHub never generates notifications automatically.
+        SBTE Kerala circulars sync automatically from the official portal above. Publish manually only after checking
+        the original source (for example SITTTR academic circulars not listed on SBTE). If a manual entry matches a
+        circular later scraped from SBTE, the sync adopts it instead of creating a duplicate.
       </Alert>
 
-      <Button onClick={() => setOpen((value) => !value)}>
-        <Plus className="h-4 w-4" />
-        {open ? "Close form" : "Publish an official notification"}
-      </Button>
+      <div>
+        <Button variant="secondary" onClick={() => setOpen((value) => !value)}>
+          <Plus className="h-4 w-4" />
+          {open ? "Close manual form" : "Publish an official notification manually"}
+        </Button>
+      </div>
 
       {open && (
         <Card className="p-5">
@@ -220,28 +264,92 @@ export function AdminNotificationsPanel({
         </Card>
       )}
 
-      {notifications.length === 0 ? (
-        <EmptyState title="No notifications" description="Publish one above or review student submissions here." />
+      <div className="grid gap-3 rounded-xl border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-[1fr_150px_180px_190px]">
+        <Input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search title, circular no. or source"
+          aria-label="Search notifications"
+        />
+        <Select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Notification status">
+          <option value="all">All statuses</option>
+          <option value="pending">Pending review</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+        </Select>
+        <Select value={originFilter} onChange={(event) => setOriginFilter(event.target.value)} aria-label="Notification origin">
+          <option value="all">All origins</option>
+          <option value="sbte">SBTE live sync</option>
+          <option value="manual">Admin published</option>
+          <option value="community">Community submitted</option>
+        </Select>
+        <Select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} aria-label="Notification category">
+          <option value="all">All categories</option>
+          {NOTIFICATION_CATEGORIES.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label}
+            </option>
+          ))}
+        </Select>
+      </div>
+
+      <p className="text-xs text-muted">
+        Showing {filtered.length} of {notifications.length} loaded notifications
+      </p>
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          title="No notifications in this view"
+          description="Adjust the filters, run an SBTE sync above, or publish a notification manually."
+        />
       ) : (
-        notifications.map((notification) => (
+        filtered.map((notification) => (
           <Card key={notification.id} className="p-4">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={notification.status === "approved" ? "success" : notification.status === "rejected" ? "danger" : "warning"}>
                 {notification.status}
               </Badge>
-              {notification.is_official && <Badge variant="brand">Official</Badge>}
+              {notification.external_id ? (
+                <Badge variant="brand">
+                  <Rss className="h-3 w-3" /> SBTE live
+                </Badge>
+              ) : (
+                notification.is_official && <Badge variant="brand">Official</Badge>
+              )}
               <Badge variant="neutral">{NOTIFICATION_CATEGORY_LABELS[notification.category]}</Badge>
+              {notification.reference_no && <Badge variant="mono">{notification.reference_no}</Badge>}
+              {notification.upstream_type === "news" && <Badge variant="neutral">News</Badge>}
             </div>
             <h3 className="mt-2 text-sm font-semibold text-ink">{notification.title}</h3>
-            <p className="mt-1 text-xs text-muted">
-              {notification.source_name} · {formatDate(notification.published_on ?? notification.created_at)}
-              {notification.source_url ? " · " : ""}
+            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
+              <span>{notification.source_name}</span>
+              <span>·</span>
+              <span>{formatDate(notification.published_on ?? notification.created_at)}</span>
+              {notification.synced_at && (
+                <>
+                  <span>·</span>
+                  <span title={formatDateTime(notification.synced_at)}>synced {timeAgo(notification.synced_at)}</span>
+                </>
+              )}
               {notification.source_url && (
-                <a href={notification.source_url} target="_blank" rel="noopener noreferrer nofollow" className="text-brand hover:underline">
-                  source
-                </a>
+                <>
+                  <span>·</span>
+                  <a
+                    href={notification.source_url}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
+                  >
+                    official source <ExternalLink className="h-3 w-3" />
+                  </a>
+                </>
               )}
             </p>
+            {notification.admin_note && (
+              <p className="mt-2 rounded-lg bg-surface-2 px-3 py-1.5 text-xs text-muted">
+                Admin note: {notification.admin_note}
+              </p>
+            )}
             <div className="mt-3 flex flex-wrap gap-2">
               {notification.status === "pending" && (
                 <>
@@ -267,32 +375,65 @@ export function AdminNotificationsPanel({
                 </>
               )}
               {notification.status === "approved" && (
+                <>
+                  <Link
+                    href={`/notifications/${notification.id}`}
+                    className={buttonClasses({ variant: "ghost", size: "sm" })}
+                  >
+                    <Eye className="h-4 w-4" />
+                    View public page
+                  </Link>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      void run(
+                        "Notification hidden",
+                        (supabase) =>
+                          supabase.rpc("admin_moderate_content", {
+                            p_target_type: "notification",
+                            p_target_id: notification.id,
+                            p_action: "hide",
+                            p_reason: "Hidden by administrator",
+                          }),
+                        onDone,
+                      )
+                    }
+                  >
+                    <EyeOff className="h-4 w-4" />
+                    Hide
+                  </Button>
+                </>
+              )}
+              {notification.status === "rejected" && (
                 <Button
                   variant="secondary"
                   size="sm"
                   onClick={() =>
                     void run(
-                      "Notification hidden",
+                      "Notification restored",
                       (supabase) =>
                         supabase.rpc("admin_moderate_content", {
                           p_target_type: "notification",
                           p_target_id: notification.id,
-                          p_action: "hide",
-                          p_reason: "Hidden by administrator",
+                          p_action: "restore",
                         }),
                       onDone,
                     )
                   }
                 >
-                  <EyeOff className="h-4 w-4" />
-                  Hide
+                  <RotateCcw className="h-4 w-4" />
+                  Restore
                 </Button>
               )}
               <Button
                 variant="danger"
                 size="sm"
                 onClick={() => {
-                  if (!window.confirm("Delete this notification?")) return;
+                  const message = notification.external_id
+                    ? "Delete this notification? It will also be excluded so future SBTE syncs do not re-add it."
+                    : "Delete this notification?";
+                  if (!window.confirm(message)) return;
                   void run(
                     "Notification deleted",
                     (supabase) =>

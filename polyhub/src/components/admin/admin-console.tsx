@@ -58,20 +58,26 @@ const TABS = [
 
 export type AdminTab = (typeof TABS)[number]["id"];
 
+export function isAdminTab(value: string | undefined): value is AdminTab {
+  return TABS.some((item) => item.id === value);
+}
+
 export function AdminConsole({
   overview,
   catalog,
   role,
   currentUserId,
+  initialTab = "overview",
 }: {
   overview: AdminOverview;
   catalog: Catalog;
   role: AppRole;
   currentUserId: string;
+  initialTab?: AdminTab;
 }) {
   const router = useRouter();
   const run = useAdminAction();
-  const [tab, setTab] = useState<AdminTab>("overview");
+  const [tab, setTab] = useState<AdminTab>(initialTab);
   const [reviewing, setReviewing] = useState<Submission | null>(null);
   const [submissionFilter, setSubmissionFilter] = useState("queue");
   const [submissionQuery, setSubmissionQuery] = useState("");
@@ -449,7 +455,16 @@ export function AdminConsole({
           )}
 
           {tab === "videos" && <AdminVideosPanel videos={overview.videos} onDone={refresh} />}
-          {tab === "notifications" && <AdminNotificationsPanel notifications={overview.notifications} onDone={refresh} />}
+          {tab === "notifications" && (
+            <AdminNotificationsPanel
+              notifications={overview.notifications}
+              syncRuns={overview.syncRuns}
+              syncExclusions={overview.syncExclusions}
+              syncSettings={overview.notificationSyncSettings}
+              role={role}
+              onDone={refresh}
+            />
+          )}
           {tab === "reports" && <AdminReportsPanel overview={overview} onDone={refresh} />}
           {tab === "community" && <AdminCommunityPanel overview={overview} onDone={refresh} />}
           {tab === "users" && (

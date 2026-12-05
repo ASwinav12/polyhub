@@ -31,9 +31,25 @@ behaves as a signed-out visitor. Open the preview URL in its own tab to sign in.
 | `npm run db:migrate` | Applies pending files in `supabase/migrations/` (add `-- --status` to list them). |
 | `npm run db:query -- "select ..."` | Runs one SQL statement against the linked database. |
 | `npm run db:bootstrap-admin -- <email>` | Promotes an already registered account to super admin. |
+| `npm run db:set-sync-secret [-- --generate]` | Registers the SHA-256 hash of `CRON_SECRET` for live SBTE notification sync. |
 
 Migrations `0001`–`0009` cover the schema, guard triggers, RLS, storage buckets and policies,
-the SECURITY DEFINER RPCs and the Kerala polytechnic REV2021 seed data.
+the SECURITY DEFINER RPCs and the Kerala polytechnic REV2021 seed data; later migrations harden
+production policies and add the live SBTE Kerala notification sync (`0013`).
+
+## Live SBTE Kerala notifications
+
+`GET`/`POST /api/notifications/sync` scrapes the official SBTE Kerala Information Corner politely,
+deduplicates circulars into `university_notifications`, and updates `/notifications` and global search.
+It authenticates scheduled runs with `CRON_SECRET` (stored in Postgres only as a SHA-256 hash) or an
+admin session — still no service-role key. See [`docs/LIVE_SBTE_NOTIFICATIONS.md`](docs/LIVE_SBTE_NOTIFICATIONS.md)
+for setup, `app_settings` flags, Vercel/GitHub Actions scheduling and troubleshooting.
+
+```bash
+npm run db:migrate
+npm run db:set-sync-secret -- --generate   # copy CRON_SECRET into .env.local and hosting env
+npm run test:sbte                          # unit tests for the scraper and sync orchestration
+```
 
 ## QA
 
@@ -53,3 +69,6 @@ creates, including older `qa_` leftovers (`node scripts/qa/run.mjs --keep` keeps
 - Set `NEXT_PUBLIC_SITE_URL` to the production origin (used by `robots.txt` and `sitemap.xml`).
 - Add the production origin to the Supabase Auth redirect allow-list.
 - Set the same environment variables in the hosting provider.
+- Set `CRON_SECRET` in the hosting provider (and register its hash with `npm run db:set-sync-secret`)
+  so scheduled SBTE notification syncs are authorized. `vercel.json` ships with a Hobby-safe daily
+  schedule (`17 1 * * *`); use `.github/workflows/sync-notifications.yml` for 4-hour syncs on Hobby.

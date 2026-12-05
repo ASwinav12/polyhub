@@ -5,6 +5,12 @@ import { PAGE_SIZE, type ResourceKind } from "@/lib/constants";
 import { sanitizeSearch } from "@/lib/utils";
 import type { Database } from "@/lib/database.types";
 import {
+  SYNC_SETTING_KEYS,
+  parseSyncSettings,
+  type NotificationSyncExclusion,
+  type NotificationSyncRun,
+} from "@/lib/sbte/shared";
+import {
   RESOURCE_SELECT,
   type Catalog,
   type ChatMessage,
@@ -28,6 +34,8 @@ type ListResult = { data: unknown; count: number | null; error: { message: strin
 
 interface ListQuery extends PromiseLike<ListResult> {
   eq(column: string, value: unknown): ListQuery;
+  is(column: string, value: unknown): ListQuery;
+  not(column: string, operator: string, value: unknown): ListQuery;
   or(filters: string): ListQuery;
   order(column: string, options?: { ascending?: boolean; nullsFirst?: boolean }): ListQuery;
   range(from: number, to: number): ListQuery;
@@ -206,16 +214,38 @@ export async function getVideo(id: string) {
 }
 
 // -------------------------------------------------------- notifications ----
-export async function listNotifications(p: { q?: string; category?: string; page?: number; pageSize?: number }) {
+export async function listNotifications(p: {
+  q?: string;
+  category?: string;
+  source?: string;
+  page?: number;
+  pageSize?: number;
+}) {
   const supabase = await createServerSupabase();
   let query = asListQuery(supabase.from("university_notifications").select("*", { count: "exact" })).eq("status", "approved");
   const search = p.q ? sanitizeSearch(p.q) : "";
-  if (search) query = query.or(`title.ilike.%${search}%,body.ilike.%${search}%`);
+  if (search) query = query.or(`title.ilike.%${search}%,body.ilike.%${search}%,reference_no.ilike.%${search}%`);
   if (p.category) query = query.eq("category", p.category);
+  if (p.source === "sbte") query = query.not("external_id", "is", null);
+  if (p.source === "manual") query = query.is("external_id", null);
   query = query.order("published_on", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false });
   const [from, to] = pageRange(p.page, p.pageSize);
   const { data, count, error } = await query.range(from, to);
   return { items: (data ?? []) as UniversityNotification[], total: count ?? 0, error: error?.message ?? null };
+}
+
+/** Latest public sync timestamp, readable under existing approved-row RLS. */
+export async function getLiveNotificationSyncSummary() {
+  const supabase = await createServerSupabase();
+  const { data } = await asListQuery(
+    supabase.from("university_notifications").select("synced_at"),
+  )
+    .eq("status", "approved")
+    .not("external_id", "is", null)
+    .order("synced_at", { ascending: false, nullsFirst: false })
+    .range(0, 0);
+  const rows = (data ?? []) as { synced_at: string | null }[];
+  return { lastSyncedAt: rows[0]?.synced_at ?? null };
 }
 
 export async function getNotification(id: string) {
@@ -471,6 +501,9 @@ export async function getAdminOverview() {
     doubts,
     answers,
     deletionRequests,
+    syncRuns,
+    syncExclusions,
+    syncSettingRows,
   ] = await Promise.all([
     supabase.rpc("admin_dashboard_stats"),
     supabase.rpc("admin_storage_usage"),
@@ -504,6 +537,16 @@ export async function getAdminOverview() {
       .order("created_at", { ascending: false })
       .limit(120),
     supabase.from("account_deletion_requests").select("*").order("requested_at", { ascending: false }).limit(100),
+    supabase.from("notification_sync_runs").select("*").order("started_at", { ascending: false }).limit(10),
+    supabase
+      .from("notification_sync_exclusions")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(50),
+    supabase
+      .from("app_settings")
+      .select("key, value")
+      .in("key", [SYNC_SETTING_KEYS.enabled, SYNC_SETTING_KEYS.mode, SYNC_SETTING_KEYS.cooldownMinutes]),
   ]);
 
   return {
@@ -523,6 +566,9 @@ export async function getAdminOverview() {
     doubts: withAnswerCount((doubts.data ?? []) as unknown as DoubtRow[]),
     answers: (answers.data ?? []) as unknown as (DoubtAnswer & { question: { id: string; title: string } | null })[],
     deletionRequests: deletionRequests.data ?? [],
+    syncRuns: (syncRuns.data ?? []) as NotificationSyncRun[],
+    syncExclusions: (syncExclusions.data ?? []) as NotificationSyncExclusion[],
+    notificationSyncSettings: parseSyncSettings(syncSettingRows.data ?? []),
   };
 }
 

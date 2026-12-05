@@ -159,6 +159,8 @@ const created = {
   materialIds: [],
   videoIds: [],
   notificationIds: [],
+  syncRunIds: [],
+  syncExclusionIds: [],
   publicFiles: [],
   privateFiles: [],
 };
@@ -180,6 +182,9 @@ async function main() {
     const response = await page(path);
     check(`GET ${path} returns 200`, response.status === 200, `status ${response.status}`);
   }
+  const anonSync = await page('/api/notifications/sync');
+  check('GET /api/notifications/sync rejects anonymous callers', anonSync.status === 401, `status ${anonSync.status}`);
+
   for (const path of ['/dashboard', '/community', '/doubts', '/contribute', '/admin']) {
     const response = await page(path);
     check(`GET ${path} redirects to login`, response.status === 307 && (response.location ?? '').includes('/login'), `status ${response.status}`);
@@ -370,6 +375,12 @@ async function main() {
   check('Student cannot change roles', Boolean(roleChange.error), errText(roleChange.error));
   const roleInsert = await alice.supabase.from('user_roles').insert({ user_id: alice.user.id, role: 'super_admin' });
   check('Student cannot write user_roles directly', Boolean(roleInsert.error), errText(roleInsert.error));
+  const studentIngest = await alice.supabase.rpc('ingest_sbte_notifications', {
+    p_items: [], p_run: { status: 'failed' }, p_sync_secret: 'wrong-secret-0123456789abcdef',
+  });
+  check('Student cannot call notification sync ingest RPC', Boolean(studentIngest.error), errText(studentIngest.error));
+  const syncSecretRead = await alice.supabase.from('notification_sync_auth').select('id');
+  check('Sync secret hash table is inaccessible to clients', Boolean(syncSecretRead.error), errText(syncSecretRead.error));
   const moderationLogs = await alice.supabase.from('moderation_logs').select('id');
   check('Student cannot read the moderation log', Boolean(moderationLogs.error) || (moderationLogs.data ?? []).length === 0, errText(moderationLogs.error));
   const directPublish = await alice.supabase.from('study_materials').insert({
@@ -545,6 +556,63 @@ async function main() {
   const anonNotice = await anon.from('university_notifications').select('id').eq('id', communityNotice.data?.id);
   check('Pending notification is not public', (anonNotice.data ?? []).length === 0);
 
+  // Live SBTE sync: idempotency, official-host guard, reference search and tombstones.
+  section('Live SBTE notification sync');
+  const qaExtId = `sbte:qa-${stamp}`;
+  created.syncExclusionIds.push(qaExtId);
+  const syncItem = {
+    externalId: qaExtId,
+    title: `QA synced SBTE timetable ${stamp}`,
+    fullTitle: `QA synced SBTE timetable ${stamp}`,
+    body: 'QA live sync body',
+    category: 'timetable',
+    sourceUrl: `https://www.sbte.kerala.gov.in/downloadAttachment/qa-${stamp}`,
+    publishedOn: '2026-12-02',
+    referenceNo: `QA/${stamp}`,
+    upstreamType: 'notification',
+    contentHash: createHash('sha256').update(`qa-${stamp}-v1`).digest('hex'),
+  };
+  const recordSyncRun = (result) => {
+    if (result.data?.run_id) created.syncRunIds.push(result.data.run_id);
+  };
+  const sync1 = await admin.rpc('ingest_sbte_notifications', {
+    p_items: [syncItem], p_run: { status: 'success', trigger_source: 'admin', pages_fetched: 1 },
+  });
+  recordSyncRun(sync1);
+  check('Admin ingest publishes a new SBTE item', !sync1.error && sync1.data?.inserted === 1, JSON.stringify(sync1.data ?? sync1.error));
+  const { data: syncedRows } = await admin.from('university_notifications').select('id, status, is_official').eq('external_id', qaExtId);
+  const syncedId = syncedRows?.[0]?.id;
+  if (syncedId) created.notificationIds.push(syncedId);
+  check('Synced SBTE item is approved and marked official', syncedRows?.[0]?.status === 'approved' && syncedRows?.[0]?.is_official === true, JSON.stringify(syncedRows));
+
+  const sync2 = await admin.rpc('ingest_sbte_notifications', {
+    p_items: [syncItem], p_run: { status: 'success', trigger_source: 'admin', pages_fetched: 1 },
+  });
+  recordSyncRun(sync2);
+  check('Re-ingesting the same SBTE item does not duplicate it', !sync2.error && sync2.data?.inserted === 0 && sync2.data?.unchanged === 1, JSON.stringify(sync2.data ?? sync2.error));
+
+  const refSearch = await anon.rpc('global_search', { p_query: `QA/${stamp}`, p_limit: 5 });
+  check('Global search finds notifications by circular reference', (refSearch.data ?? []).some((row) => row.id === syncedId), errText(refSearch.error));
+
+  const badHost = await admin.rpc('ingest_sbte_notifications', {
+    p_items: [{ ...syncItem, externalId: `sbte:qa-bad-${stamp}`, sourceUrl: 'https://evil.example.com/x.pdf' }],
+    p_run: { status: 'success', trigger_source: 'admin' },
+  });
+  recordSyncRun(badHost);
+  check('Ingest RPC rejects non-official source URLs even for admins', !badHost.error && badHost.data?.inserted === 0 && badHost.data?.excluded === 1, JSON.stringify(badHost.data ?? badHost.error));
+
+  if (syncedId) {
+    const delSync = await admin.rpc('admin_moderate_content', {
+      p_target_type: 'notification', p_target_id: syncedId, p_action: 'delete', p_reason: 'QA delete',
+    });
+    check('Admin can delete a synced notification', !delSync.error, errText(delSync.error));
+    const sync3 = await admin.rpc('ingest_sbte_notifications', {
+      p_items: [syncItem], p_run: { status: 'success', trigger_source: 'admin' },
+    });
+    recordSyncRun(sync3);
+    check('Deleted SBTE item is not resurrected by later syncs', !sync3.error && sync3.data?.inserted === 0 && sync3.data?.excluded === 1, JSON.stringify(sync3.data ?? sync3.error));
+  }
+
   const hideChat = await admin.rpc('admin_moderate_content', { p_target_type: 'chat_message', p_target_id: chatMessageId, p_action: 'hide', p_reason: 'QA' });
   check('Admin can hide a chat message', !hideChat.error, errText(hideChat.error));
   const hiddenSeenByAdmin = await admin.from('chat_messages').select('is_hidden').eq('id', chatMessageId).single();
@@ -629,6 +697,11 @@ async function cleanup() {
   }
   for (const id of created.videoIds) await db.query('delete from public.educational_videos where id = $1', [id]);
   for (const id of created.notificationIds) await db.query('delete from public.university_notifications where id = $1', [id]);
+  for (const extId of created.syncExclusionIds) await db.query('delete from public.notification_sync_exclusions where external_id = $1', [extId]);
+  for (const runId of created.syncRunIds) {
+    await db.query("delete from public.moderation_logs where details->>'run_id' = $1", [runId]);
+    await db.query('delete from public.notification_sync_runs where id = $1', [runId]);
+  }
   if (userIds.length > 0) {
     await db.query('delete from public.student_submissions where user_id = any($1::uuid[])', [userIds]);
     await db.query('delete from public.educational_videos where submitted_by = any($1::uuid[])', [userIds]);

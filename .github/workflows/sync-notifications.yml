@@ -1,0 +1,43 @@
+# Optional external scheduler for PolyHub's live SBTE Kerala notifications.
+# Use this INSTEAD OF Vercel Cron when on Vercel Hobby (daily crons only) or on
+# another host. Requires:
+#   - Actions secret:   CRON_SECRET (same value registered via `npm run db:set-sync-secret`)
+#   - Actions variable: APP_URL     (production origin, e.g. https://polyhub.example.com)
+#   - Optional secret:  VERCEL_PROTECTION_BYPASS (only if Vercel Deployment Protection is on)
+# If both this workflow and Vercel Cron are enabled, the database cooldown and
+# advisory lock ensure only one run scrapes SBTE.
+name: Sync SBTE Kerala notifications
+
+on:
+  schedule:
+    # Every 4 hours at :47 UTC (off the top of the hour to stay polite to SBTE).
+    - cron: "47 3,7,11,15,19,23 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger notification sync
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          VERCEL_PROTECTION_BYPASS: ${{ secrets.VERCEL_PROTECTION_BYPASS }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Set the APP_URL repository variable and CRON_SECRET repository secret first." >&2
+            exit 1
+          fi
+          status=$(curl -sS -o /tmp/polyhub-sync.json -w "%{http_code}" \
+            -X POST "${APP_URL%/}/api/notifications/sync" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json" \
+            ${VERCEL_PROTECTION_BYPASS:+-H "x-vercel-protection-bypass: ${VERCEL_PROTECTION_BYPASS}"} \
+            --max-time 90 \
+            -d '{}')
+          cat /tmp/polyhub-sync.json
+          echo ""
+          test "$status" = "200"

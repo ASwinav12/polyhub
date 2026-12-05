@@ -33,8 +33,8 @@ const nextConfig: NextConfig = {
   },
   // Live, per-user data: use conventional dynamic rendering instead of Cache Components.
   cacheComponents: false,
-  // pdf.js is loaded from node_modules at runtime by the document analysis route.
-  serverExternalPackages: ["pdfjs-dist"],
+  // pdf.js and cheerio are loaded from node_modules at runtime by Node route handlers.
+  serverExternalPackages: ["pdfjs-dist", "cheerio"],
   images: {
     remotePatterns: [{ protocol: "https", hostname: "i.ytimg.com" }],
   },
