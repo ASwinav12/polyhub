@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { POLY_PMNA_COMMITS_URL, toSafeIngestionUrl } from "@/lib/ingestion/config";
+import {
+  POLY_PMNA_COMMITS_URL,
+  VERIFIED_MANIFEST_FALLBACK_COMMITS,
+  polyPmnaRawManifestUrl,
+  toSafeIngestionUrl,
+} from "@/lib/ingestion/config";
 import {
   IngestionSourceError,
   parseNssQuestions,
@@ -278,5 +283,35 @@ describe("parseSitttrManifest — department aliases and shared scopes", () => {
     assert.equal(ce.hint.branchCode, "CE");
     assert.equal(shared.hint.branchCode, null);
     assert.deepEqual([...(shared.hint.branchCodes ?? [])].sort(), ["EC", "EE"]);
+  });
+});
+
+describe("pinned raw manifest URLs + fallback commit pins", () => {
+  it("allowlists commit-pinned raw manifest JSON and rejects branch refs / unknown manifests", () => {
+    const sha = VERIFIED_MANIFEST_FALLBACK_COMMITS["manifests/sitttr-2021.json"];
+    const url = polyPmnaRawManifestUrl("manifests/sitttr-2021.json", sha);
+    assert.equal(url, `https://raw.githubusercontent.com/nandurpm/poly-pmna-pdf-files/${sha}/manifests/sitttr-2021.json`);
+    assert.equal(toSafeIngestionUrl(url, undefined, "sitttr_official"), url);
+    assert.equal(
+      toSafeIngestionUrl(
+        "https://raw.githubusercontent.com/nandurpm/poly-pmna-pdf-files/main/manifests/sitttr-2021.json",
+        undefined,
+        "sitttr_official",
+      ),
+      null,
+    );
+    assert.equal(
+      toSafeIngestionUrl(
+        `https://raw.githubusercontent.com/nandurpm/poly-pmna-pdf-files/${sha}/manifests/sitttr-2010.json`,
+        undefined,
+        "sitttr_official",
+      ),
+      null,
+    );
+    assert.throws(() => polyPmnaRawManifestUrl("manifests/evil.json", sha));
+    assert.throws(() => polyPmnaRawManifestUrl("manifests/notes-2021.json", "main"));
+    for (const pin of Object.values(VERIFIED_MANIFEST_FALLBACK_COMMITS)) {
+      assert.match(pin, /^[a-f0-9]{40}$/);
+    }
   });
 });

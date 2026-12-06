@@ -35,6 +35,14 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   // pdf.js and cheerio are loaded from node_modules at runtime by Node route handlers.
   serverExternalPackages: ["pdfjs-dist", "cheerio"],
+  // pdfjs-dist v4 loads its Node fake worker via dynamic import("./pdf.worker.mjs"),
+  // which @vercel/nft cannot statically detect. Without tracing it explicitly,
+  // /api/ingestion/run and /api/analyze-document fail in the Vercel lambda with
+  // "Setting up fake worker failed: Cannot find module './pdf.worker.mjs'".
+  outputFileTracingIncludes: {
+    "/api/ingestion/run": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
+    "/api/analyze-document": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
+  },
   images: {
     remotePatterns: [{ protocol: "https", hostname: "i.ytimg.com" }],
   },

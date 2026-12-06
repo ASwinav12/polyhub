@@ -114,6 +114,28 @@ export const POLY_PMNA_COMMITS_QUERY = polyPmnaCommitsQuery(POLY_PMNA_MANIFEST_P
 export const POLY_PMNA_COMMITS_URL = `https://api.github.com/repos/${POLY_PMNA_REPO}/commits${POLY_PMNA_COMMITS_QUERY}`;
 export const COMMIT_SHA_PATTERN = /^[a-f0-9]{40}$/;
 
+/**
+ * Immutable commit that last published each upstream manifest, verified during
+ * the 817-PDF full-byte zero-write audit (2026-12-06). Used only if the
+ * unauthenticated GitHub Commits API is rate-limited (HTTP 403/429 from shared
+ * serverless egress IPs); manifests are then read from raw.githubusercontent.com
+ * at this exact commit, and every PDF is still SHA-256 verified.
+ */
+export const VERIFIED_MANIFEST_FALLBACK_COMMITS: Readonly<Record<string, string>> = {
+  "manifests/sitttr-2015.json": "230ee9d3656f4705a3ac62ce7b13f3ac5ce2847e",
+  "manifests/sitttr-2021.json": "230ee9d3656f4705a3ac62ce7b13f3ac5ce2847e",
+  "manifests/sitttr-2026.json": "230ee9d3656f4705a3ac62ce7b13f3ac5ce2847e",
+  "manifests/notes-2021.json": "df3ab97e170997b2e4295f9e5f0b1c01f73b5945",
+  "manifests/notes-2026.json": "4c664e1f004356304f9e219bf4e1a3c5888276ab",
+};
+
+export function polyPmnaRawManifestUrl(manifestPath: string, commitSha: string): string {
+  if (!POLY_PMNA_ALLOWED_MANIFEST_PATHS.has(manifestPath) || !COMMIT_SHA_PATTERN.test(commitSha)) {
+    throw new Error(`Invalid pinned manifest URL inputs: ${manifestPath}`);
+  }
+  return `https://raw.githubusercontent.com/${POLY_PMNA_REPO}/${commitSha.toLowerCase()}/${manifestPath}`;
+}
+
 export const INGESTION_FETCH_TIMEOUT_MS = 20_000;
 export const INGESTION_RETRY_DELAY_MS = 1_500;
 export const MAX_INGESTION_HTML_BYTES = 2 * 1024 * 1024;
@@ -136,6 +158,8 @@ export function defaultIngestionUserAgent() {
 
 const PINNED_NOTES_PATH =
   /^\/nandurpm\/poly-pmna-pdf-files\/([a-f0-9]{40})\/notes\/(2015|2019|2021|2026)\/[A-Za-z0-9._-]+\/v\d+\/[A-Za-z0-9._-]+\.pdf$/;
+const PINNED_MANIFEST_PATH =
+  /^\/nandurpm\/poly-pmna-pdf-files\/([a-f0-9]{40})\/manifests\/(?:sitttr|notes)-(?:2015|2021|2026)\.json$/;
 const PINNED_SITTTR_PATH =
   /^\/nandurpm\/poly-pmna-pdf-files\/([a-f0-9]{40})\/sitttr\/revision-(2015|2019|2021|2026)\/(syllabus|model-question-papers?|lab-manual)\/(?:[A-Za-z0-9._-]+\/){1,3}[A-Za-z0-9._-]+\.pdf$/;
 
@@ -174,7 +198,7 @@ const HOST_RULES: Record<string, HostRule> = {
   "raw.githubusercontent.com": {
     sources: ["polypmna_notes", "sitttr_official"],
     // PDFs must be pinned to an immutable 40-char commit SHA under notes/<rev>/ or sitttr/revision-<rev>/.
-    allowedPath: (p) => PINNED_NOTES_PATH.test(p) || PINNED_SITTTR_PATH.test(p),
+    allowedPath: (p) => PINNED_NOTES_PATH.test(p) || PINNED_SITTTR_PATH.test(p) || PINNED_MANIFEST_PATH.test(p),
   },
   "api.github.com": {
     sources: ["polypmna_notes", "sitttr_official"],
@@ -233,7 +257,13 @@ export function toSafeIngestionUrl(
     }
     url.hash = "";
     if (expectedSource === "polypmna_notes") {
-      if (host === "raw.githubusercontent.com" && !PINNED_NOTES_PATH.test(normalizedPath)) return null;
+      if (
+        host === "raw.githubusercontent.com" &&
+        !PINNED_NOTES_PATH.test(normalizedPath) &&
+        !/^\/nandurpm\/poly-pmna-pdf-files\/[a-f0-9]{40}\/manifests\/notes-(?:2021|2026)\.json$/.test(normalizedPath)
+      ) {
+        return null;
+      }
       if (
         host === "api.github.com" &&
         normalizedPath.startsWith(`/repos/${POLY_PMNA_REPO}/contents/`) &&
@@ -245,7 +275,13 @@ export function toSafeIngestionUrl(
       }
     }
     if (expectedSource === "sitttr_official") {
-      if (host === "raw.githubusercontent.com" && !PINNED_SITTTR_PATH.test(normalizedPath)) return null;
+      if (
+        host === "raw.githubusercontent.com" &&
+        !PINNED_SITTTR_PATH.test(normalizedPath) &&
+        !/^\/nandurpm\/poly-pmna-pdf-files\/[a-f0-9]{40}\/manifests\/sitttr-(?:2015|2021|2026)\.json$/.test(normalizedPath)
+      ) {
+        return null;
+      }
       if (
         host === "api.github.com" &&
         normalizedPath.startsWith(`/repos/${POLY_PMNA_REPO}/contents/`) &&

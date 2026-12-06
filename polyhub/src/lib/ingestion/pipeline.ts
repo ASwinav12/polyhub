@@ -9,9 +9,11 @@ import {
   MAX_BATCH_LIMIT,
   MAX_INGESTION_HTML_BYTES,
   MAX_INGESTION_MANIFEST_BYTES,
+  VERIFIED_MANIFEST_FALLBACK_COMMITS,
   polyPmnaCommitsUrl,
   polyPmnaContentsUrl,
   polyPmnaNotesManifestPath,
+  polyPmnaRawManifestUrl,
   polyPmnaSitttrManifestPath,
   type IngestionSourceId,
 } from "@/lib/ingestion/config";
@@ -44,7 +46,7 @@ import {
 } from "@/lib/revisions";
 import { verifyCandidateDocument } from "@/lib/ingestion/verify";
 
-export const INGESTION_PARSER_VERSION = "2026-12-06.4";
+export const INGESTION_PARSER_VERSION = "2026-12-06.5";
 export const TARGET_BRANCH_CODES = new Set(["CT", "ME", "EE", "EC", "CE"]);
 
 export interface IngestionSupabaseClient {
@@ -328,10 +330,32 @@ async function discoverFromSources(options: {
           revisions.map(async (rev) => {
             const manifestPath =
               source === "polypmna_notes" ? polyPmnaNotesManifestPath(rev) : polyPmnaSitttrManifestPath(rev);
-            const commits = await fetcher.fetchJson(polyPmnaCommitsUrl(manifestPath), source, MAX_INGESTION_MANIFEST_BYTES);
-            const pdfRepoCommit = resolvePolyPmnaManifestCommit(commits);
+            let pdfRepoCommit: string;
+            try {
+              const commits = await fetcher.fetchJson(
+                polyPmnaCommitsUrl(manifestPath),
+                source,
+                MAX_INGESTION_MANIFEST_BYTES,
+              );
+              pdfRepoCommit = resolvePolyPmnaManifestCommit(commits);
+            } catch (err) {
+              const fallback = VERIFIED_MANIFEST_FALLBACK_COMMITS[manifestPath];
+              const rateLimitedOrUnreachable =
+                err instanceof IngestionFetchError &&
+                (err.httpStatus === 403 ||
+                  err.httpStatus === 429 ||
+                  ["upstream_timeout", "upstream_unreachable"].includes(err.code));
+              if (!fallback || !rateLimitedOrUnreachable) throw err;
+              pdfRepoCommit = fallback;
+            }
             const indexUrl = polyPmnaContentsUrl(manifestPath);
-            const manifest = await fetcher.fetchJson(indexUrl, source, MAX_INGESTION_MANIFEST_BYTES);
+            // Read manifest bytes from the immutable raw CDN URL rather than the
+            // rate-limited api.github.com/contents endpoint (also avoids base64).
+            const manifest = await fetcher.fetchJson(
+              polyPmnaRawManifestUrl(manifestPath, pdfRepoCommit),
+              source,
+              MAX_INGESTION_MANIFEST_BYTES,
+            );
             if (source === "polypmna_notes") {
               const codes = new Set(
                 inScopeSubjects(catalog, courseId, rev).map((subj) => subj.code.toUpperCase()),

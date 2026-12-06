@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SyncCaller } from "@/lib/sbte/sync";
+import { VERIFIED_MANIFEST_FALLBACK_COMMITS } from "@/lib/ingestion/config";
+import { PoliteFetcher } from "@/lib/ingestion/fetch";
 import { executeResourceIngestion, inScopeSubjects, type IngestionSupabaseClient } from "@/lib/ingestion/pipeline";
 import type { CommitItem, IngestionCandidate, VerifiedResource } from "@/lib/ingestion/shared";
 import {
   BOARD_1001_SUPP_NOV2022,
   BOARD_3021_REG_APR2024,
   COURSE_ID,
+  HANDBOOK_1001,
   HANDBOOK_3132,
   SUBJECT_IDS,
   TEST_CATALOG,
@@ -531,5 +534,88 @@ describe("executeResourceIngestion", () => {
     });
     assert.equal(result.body.quarantined, 2);
     assert.equal(state.uploads.size, 0);
+  });
+});
+
+describe("executeResourceIngestion — GitHub API rate-limit resilience", () => {
+  it("falls back to the verified immutable manifest commit on HTTP 403 and loads manifest bytes from raw CDN", async () => {
+    const { state, client } = createMockSupabase();
+    const sha = VERIFIED_MANIFEST_FALLBACK_COMMITS["manifests/notes-2021.json"];
+    const expectedHash = "f".repeat(64);
+    const requested: string[] = [];
+    const manifest = {
+      revision: "2021",
+      sourceCommit: "a".repeat(40),
+      subjects: [
+        {
+          code: "1001",
+          title: "1001 Communication Skills in English",
+          revision: "2021",
+          status: "published",
+          pdfUrl: "https://raw.githubusercontent.com/nandurpm/poly-pmna-pdf-files/main/notes/2021/1001/v1/1001.pdf",
+          bytes: 250_000,
+          sha256: expectedHash,
+        },
+        ...Array.from({ length: 41 }, (_, i) => ({
+          code: String(9000 + i),
+          title: `Placeholder ${i}`,
+          revision: "2021",
+          status: "published",
+          pdfUrl: `https://raw.githubusercontent.com/nandurpm/poly-pmna-pdf-files/main/notes/2021/${9000 + i}/v1/${9000 + i}.pdf`,
+          bytes: 100_000,
+          sha256: expectedHash,
+        })),
+      ],
+    };
+    const fetcher = new PoliteFetcher({
+      sleep: async () => {},
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requested.push(url);
+        if (url.startsWith("https://api.github.com/repos/nandurpm/poly-pmna-pdf-files/commits")) {
+          return new Response("API rate limit exceeded", { status: 403 });
+        }
+        if (url === `https://raw.githubusercontent.com/nandurpm/poly-pmna-pdf-files/${sha}/manifests/notes-2021.json`) {
+          return new Response(JSON.stringify(manifest), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      }) as typeof fetch,
+    });
+
+    const result = await executeResourceIngestion({
+      supabase: client,
+      caller: ADMIN,
+      dryRun: true,
+      source: "polypmna_notes",
+      revision: "2021",
+      limit: 1,
+      catalogOverride: {
+        courseId: COURSE_ID,
+        catalog: {
+          ...TEST_CATALOG,
+          subjects: [
+            ...TEST_CATALOG.subjects,
+            ...Array.from({ length: 41 }, (_, i) => ({
+              id: `pad-${i}`,
+              code: String(9000 + i),
+              name: `Placeholder ${i}`,
+              course_id: COURSE_ID,
+              branch_id: null,
+              semester_id: TEST_CATALOG.semesters[0].id,
+            })),
+          ],
+        },
+      },
+      fetcher,
+      pdfLoader: async () => await makePdf(HANDBOOK_1001),
+      now: () => NOW,
+    });
+
+    assert.equal(result.httpStatus, 200);
+    assert.equal(result.body.status, "dry_run");
+    assert.equal(result.body.discovered, 42);
+    assert.ok(state.rpcCalls.includes("resource_ingestion_plan"));
+    assert.ok(requested.some((u) => u.includes(`/${sha}/manifests/notes-2021.json`)));
+    assert.ok(!requested.some((u) => u.includes("/contents/")), "contents API must not be called");
   });
 });

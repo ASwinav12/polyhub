@@ -63,7 +63,7 @@ admin session (Storage RLS) — `CRON_SECRET` may only run read-only dry-runs. S
 idempotent test-run steps before going live.
 
 ```bash
-npm run test:ingestion                                     # 67 offline tests (pdf-lib + mocked Supabase)
+npm run test:ingestion                                     # 70 offline tests (pdf-lib + mocked Supabase)
 npm run ingestion -- --dry-run --source=nss_pandalam --limit=4
 POLYHUB_ADMIN_EMAIL=... POLYHUB_ADMIN_PASSWORD=... npm run ingestion -- --limit=2 --force
 npm run ingestion -- --check --query="Strength of Materials"

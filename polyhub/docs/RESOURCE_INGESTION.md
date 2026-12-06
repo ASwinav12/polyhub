@@ -222,3 +222,34 @@ select count(*) from (select dedup_key from public.previous_year_papers where de
 | `missing_exam_session` | Board month/year or exam type could not be confirmed. |
 | `low_confidence` | Classifier confidence `< 0.70` without an exact title match, or missing course code on notes. |
 | `layout_changed` | Source HTML/manifest changed shape or yielded too few candidates (circuit breaker). |
+
+## Production execution on Vercel (Hobby, 60s functions, zero service-role key)
+
+1. **Serverless pdf.js worker tracing** (`next.config.ts`): `pdfjs-dist` v4 dynamically
+   imports `./pdf.worker.mjs` for its Node fake worker, which `@vercel/nft` cannot
+   detect statically. `outputFileTracingIncludes` explicitly bundles
+   `node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs` into `/api/ingestion/run`
+   and `/api/analyze-document`; without it both routes fail in the Vercel lambda.
+2. **GitHub API rate limits**: unauthenticated `api.github.com` is limited to 60
+   requests/hour per shared Vercel egress IP. Manifest bytes are therefore fetched
+   from `raw.githubusercontent.com/<commit>/manifests/<name>.json` (CDN, immutable,
+   no API quota) instead of `/contents/`. If `/commits` returns HTTP 403/429 or a
+   transient network error, discovery falls back to
+   `VERIFIED_MANIFEST_FALLBACK_COMMITS` (immutable SHAs verified in the 817-PDF
+   audit); every PDF is still SHA-256 + size verified. Optionally set `GITHUB_TOKEN`
+   (read-only) in Vercel env for 5,000 req/hr — `PoliteFetcher` sends it **only** to
+   `api.github.com` and recomputes headers per redirect hop so it can never leak.
+3. **Admin-session publishing**: Storage RLS (`polyhub_materials_insert`) requires
+   `public.is_admin()`. `CRON_SECRET` can run read-only dry-runs and SBTE
+   notification syncs, but can **never** publish PDFs, and no service-role key is
+   used anywhere.
+4. **One-click Exhaustive production sync** (`/admin` → Educational resource
+   ingestion → **Run exhaustive sync**): uses the signed-in admin's own browser
+   session to (a) sync live SBTE notifications, then (b) sequentially drain
+   `sitttr_official` 2015 → 2021 → 2026, `polypmna_notes` 2021 → 2026, and
+   `nss_pandalam` 2021 (plus optional `wptc_kayamkulam` 2021) in 8-PDF batches
+   under the 46s budget (`maxDuration = 60`). Each step discovers from a single
+   manifest/index so WPTC's 10s robots delay never starves official mirror batches.
+   Progress is streamed in the panel, Stop/resume is safe and idempotent, every
+   batch calls `revalidatePath` for `/materials`, `/question-papers`,
+   `/important-questions`, `/admin` and `/`, and completion refreshes router data.

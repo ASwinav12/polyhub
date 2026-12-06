@@ -159,3 +159,40 @@ describe("PoliteFetcher", () => {
     );
   });
 });
+
+describe("PoliteFetcher githubToken scoping", () => {
+  it("sends Authorization only to api.github.com and strips it on cross-host redirects", async () => {
+    const seen: { url: string; auth: string | null }[] = [];
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    const fetcher = new PoliteFetcher({
+      githubToken: "ghp_test_token",
+      sleep: async () => {},
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const headers = new Headers(init?.headers);
+        seen.push({ url, auth: headers.get("authorization") });
+        if (url.startsWith("https://api.github.com/") && url.includes("redirect")) {
+          return new Response(null, {
+            status: 302,
+            headers: { location: `https://raw.githubusercontent.com/nandurpm/poly-pmna-pdf-files/${sha}/manifests/notes-2021.json` },
+          });
+        }
+        return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+      }) as typeof fetch,
+    });
+
+    await fetcher.fetchJson(
+      "https://api.github.com/repos/nandurpm/poly-pmna-pdf-files/commits?path=manifests/notes-2021.json&sha=main&per_page=1",
+      "polypmna_notes",
+      1024,
+    );
+    await fetcher.fetchJson(
+      `https://raw.githubusercontent.com/nandurpm/poly-pmna-pdf-files/${sha}/manifests/notes-2021.json`,
+      "polypmna_notes",
+      1024,
+    );
+
+    assert.equal(seen[0].auth, "Bearer ghp_test_token");
+    assert.equal(seen[1].auth, null, "raw.githubusercontent.com must never receive the token");
+  });
+});
