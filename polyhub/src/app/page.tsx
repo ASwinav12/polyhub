@@ -201,7 +201,11 @@ export default async function HomePage() {
                 <InteractiveCard href={`/notifications/${notification.id}`} className="h-full p-5 hover:border-brand/50">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant={notification.is_official ? "success" : "warning"}>
-                      {notification.is_official ? "Official · verified" : "Community"}
+                      {notification.external_id
+                        ? "Official · SBTE live"
+                        : notification.is_official
+                          ? "Official · verified"
+                          : "Community"}
                     </Badge>
                     <Badge variant="neutral">{NOTIFICATION_CATEGORY_LABELS[notification.category]}</Badge>
                   </div>

@@ -11,6 +11,10 @@
     "db:migrate": "node scripts/migrate.mjs",
     "db:query": "node scripts/db-query.mjs",
     "db:bootstrap-admin": "node scripts/bootstrap-admin.mjs",
+    "db:set-sync-secret": "node scripts/set-sync-secret.mjs",
+    "ingestion": "tsx scripts/ingestion/run.mts",
+    "test:sbte": "tsx --test src/lib/sbte/*.test.ts",
+    "test:ingestion": "tsx --test src/lib/analysis/*.test.ts src/lib/ingestion/*.test.ts",
     "qa": "node scripts/qa/run.mjs"
   },
   "dependencies": {
@@ -19,6 +23,7 @@
     "@fontsource-variable/space-grotesk": "^5.3.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.109.0",
+    "cheerio": "^1.2.0",
     "clsx": "^2.1.1",
     "framer-motion": "^14.14.0",
     "lucide-react": "^1.87.0",
@@ -40,6 +45,7 @@
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5",
     "ws": "^8.23.1"
   }
