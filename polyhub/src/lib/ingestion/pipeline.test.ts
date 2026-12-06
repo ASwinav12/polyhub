@@ -43,7 +43,18 @@ function createMockSupabase(initial: { mode?: "auto_publish" | "review"; enabled
         ? [{ status: "success", started_at: new Date(NOW - initial.lastRunAgoMin * 60_000).toISOString() }]
         : []
     ) as { status: string; started_at: string }[],
-    queue: new Map<string, { status: string; candidate: IngestionCandidate; file_hash?: string | null; dedup_key?: string | null }>(),
+    queue: new Map<
+      string,
+      {
+        status: string;
+        candidate: IngestionCandidate;
+        attempts?: number;
+        createdSeq?: number;
+        file_hash?: string | null;
+        dedup_key?: string | null;
+      }
+    >(),
+    planForceValues: [] as boolean[],
     papers: [] as StoredPaper[],
     uploads: new Map<string, Uint8Array>(),
     removed: [] as string[],
@@ -53,6 +64,22 @@ function createMockSupabase(initial: { mode?: "auto_publish" | "review"; enabled
     emptyPlanFileName: false,
     rpcCalls: [] as string[],
   };
+  let planTxSeq = 0;
+  const isRetryable = (q: { status: string; attempts?: number }) =>
+    q.status === "discovered" || (q.status === "failed" && (q.attempts ?? 0) < 3);
+  const retryableRows = (sourceFilter?: unknown, revisionFilter?: unknown) =>
+    [...state.queue.values()]
+      .filter(isRetryable)
+      .filter(
+        (q) =>
+          (!sourceFilter || q.candidate.source === sourceFilter) &&
+          (!revisionFilter || (q.candidate.revision ?? "2021") === revisionFilter),
+      )
+      .sort(
+        (a, b) =>
+          (a.createdSeq ?? 0) - (b.createdSeq ?? 0) ||
+          (a.candidate.sourceUrl < b.candidate.sourceUrl ? -1 : a.candidate.sourceUrl > b.candidate.sourceUrl ? 1 : 0),
+      );
 
   const client: IngestionSupabaseClient = {
     auth: {
@@ -96,7 +123,10 @@ function createMockSupabase(initial: { mode?: "auto_publish" | "review"; enabled
       if (fn === "resource_ingestion_plan") {
         const candidates = (args.p_candidates ?? []) as IngestionCandidate[];
         const dryRun = Boolean(args.p_dry_run);
+        const forceReset = Boolean(args.p_force);
+        state.planForceValues.push(forceReset);
         const limit = Number(args.p_limit ?? 4);
+        const txSeq = ++planTxSeq;
         let known = 0;
         for (const c of candidates) {
           const existingPaper = state.papers.find((p) => p.source_url === c.sourceUrl);
@@ -105,13 +135,20 @@ function createMockSupabase(initial: { mode?: "auto_publish" | "review"; enabled
             if (!dryRun) state.queue.set(c.sourceUrl, { status: "published", candidate: c });
             continue;
           }
-          if (!dryRun && !state.queue.has(c.sourceUrl)) {
-            state.queue.set(c.sourceUrl, { status: "discovered", candidate: c });
+          if (!dryRun) {
+            const existingRow = state.queue.get(c.sourceUrl);
+            if (!existingRow) {
+              state.queue.set(c.sourceUrl, { status: "discovered", candidate: c, attempts: 0, createdSeq: txSeq });
+            } else if (forceReset && (existingRow.status === "quarantined" || existingRow.status === "failed")) {
+              // Mirrors live SQL: p_force=true resurrects quarantined/failed rows while
+              // preserving their original created_at (here createdSeq).
+              state.queue.set(c.sourceUrl, { ...existingRow, status: "discovered" });
+            }
           }
         }
         const pending: IngestionCandidate[] = dryRun
           ? candidates.filter((c) => !state.papers.some((p) => p.source_url === c.sourceUrl) && !state.queue.has(c.sourceUrl))
-          : [...state.queue.values()].filter((q) => q.status === "discovered").map((q) => q.candidate);
+          : retryableRows(args.p_source, args.p_revision).map((q) => q.candidate);
         const sliced = pending.slice(0, limit).map((c) => ({
           id: "00000000-0000-4000-8000-000000000001",
           ingestion_source: c.source,
@@ -122,9 +159,7 @@ function createMockSupabase(initial: { mode?: "auto_publish" | "review"; enabled
           hint: c.hint,
           expected_sha256: c.expectedSha256 ?? null,
         }));
-        const remaining = dryRun
-          ? pending.length
-          : [...state.queue.values()].filter((q) => q.status === "discovered").length;
+        const remaining = dryRun ? pending.length : retryableRows(args.p_source, args.p_revision).length;
         return {
           data: {
             status: "ok",
@@ -143,18 +178,27 @@ function createMockSupabase(initial: { mode?: "auto_publish" | "review"; enabled
         let inserted = 0;
         let duplicate = 0;
         let quarantined = 0;
+        let failedCount = 0;
         const results: Record<string, unknown>[] = [];
+        const bumpAttempts = (url: string) => (state.queue.get(url)?.attempts ?? 0) + 1;
         for (const item of items) {
           const url = item.candidate.sourceUrl;
           if (item.outcome === "quarantined" || item.outcome === "failed") {
-            quarantined += 1;
-            state.queue.set(url, { status: item.outcome, candidate: item.candidate, file_hash: item.fileHash });
+            if (item.outcome === "quarantined") quarantined += 1;
+            else failedCount += 1;
+            state.queue.set(url, {
+              ...state.queue.get(url),
+              status: item.outcome,
+              candidate: item.candidate,
+              attempts: bumpAttempts(url),
+              file_hash: item.fileHash,
+            });
             results.push({ source_url: url, outcome: item.outcome, reason: item.reason });
             continue;
           }
           if (item.outcome === "duplicate") {
             duplicate += 1;
-            state.queue.set(url, { status: "duplicate", candidate: item.candidate });
+            state.queue.set(url, { ...state.queue.get(url), status: "duplicate", candidate: item.candidate, attempts: bumpAttempts(url) });
             results.push({ source_url: url, outcome: "duplicate" });
             continue;
           }
@@ -164,7 +208,7 @@ function createMockSupabase(initial: { mode?: "auto_publish" | "review"; enabled
           );
           if (existing || item.fileHash === state.raceDuplicateHash) {
             duplicate += 1;
-            state.queue.set(url, { status: "duplicate", candidate: item.candidate });
+            state.queue.set(url, { ...state.queue.get(url), status: "duplicate", candidate: item.candidate, attempts: bumpAttempts(url) });
             results.push({ source_url: url, outcome: "duplicate", resource_id: existing?.id ?? "race-id" });
             continue;
           }
@@ -178,8 +222,10 @@ function createMockSupabase(initial: { mode?: "auto_publish" | "review"; enabled
             is_published: true,
           });
           state.queue.set(url, {
+            ...state.queue.get(url),
             status: state.mode === "review" ? "queued_review" : "published",
             candidate: item.candidate,
+            attempts: bumpAttempts(url),
             file_hash: item.fileHash,
             dedup_key: res.dedupKey,
           });
@@ -191,16 +237,18 @@ function createMockSupabase(initial: { mode?: "auto_publish" | "review"; enabled
           });
         }
         state.runs.unshift({ status: "success", started_at: new Date(NOW).toISOString() });
+        const runMeta = (args.p_run ?? {}) as Record<string, unknown>;
         return {
           data: {
-            status: quarantined > 0 ? "partial" : "success",
+            status: quarantined > 0 || failedCount > 0 ? "partial" : "success",
             run_id: "run-1",
             mode: state.mode,
             inserted: state.mode === "review" ? 0 : inserted,
             queued: state.mode === "review" ? inserted : 0,
             duplicate,
             quarantined,
-            remaining: [...state.queue.values()].filter((q) => q.status === "discovered").length,
+            failed: failedCount,
+            remaining: retryableRows(runMeta.source_filter, runMeta.revision_filter).length,
             results,
           },
           error: null,
@@ -492,6 +540,124 @@ describe("executeResourceIngestion", () => {
     assert.equal(result.body.deferredByBudget, 1);
     assert.equal(result.body.remaining, 1, "deferred item must remain discovered for the next run");
     assert.equal(state.papers.length, 1);
+  });
+
+  it("never resurrects quarantined PDFs under force=true — queue advances to remaining=0 (production stall regression)", async () => {
+    const { state, client } = createMockSupabase();
+    // 8 bad PDFs whose URLs sort first (all share one manifest transaction created_at),
+    // followed by 4 valid PDFs — mirrors live Rev 2015 (8 quarantined pinned 252 behind them).
+    const badCandidates = Array.from({ length: 8 }, (_, i) =>
+      nssCandidate(`${2000 + i}-legacy.pdf`, "1001"),
+    );
+    const goodBytes = [
+      await makePdf(BOARD_1001_SUPP_NOV2022),
+      await makePdf(BOARD_3021_REG_APR2024),
+      await makePdf(HANDBOOK_1001),
+      await makePdf(HANDBOOK_3132),
+    ];
+    const goodCandidates: IngestionCandidate[] = [
+      nssCandidate("9001-1001(2022-Nov).pdf", "1001"),
+      nssCandidate("9002-3021.pdf", "3021", "ME"),
+      {
+        source: "polypmna_notes",
+        sourceUrl: "https://raw.githubusercontent.com/nandurpm/poly-pmna-pdf-files/0123456789abcdef0123456789abcdef01234567/notes/2021/1001/v1/9003-1001.pdf",
+        indexUrl: "https://api.github.com/repos/nandurpm/poly-pmna-pdf-files/contents/manifests/notes-2021.json?ref=main",
+        fileName: "9003-1001.pdf",
+        sourceLabel: "1001 Communication Skills in English",
+        hint: { subjectCode: "1001" },
+      },
+      {
+        source: "polypmna_notes",
+        sourceUrl: "https://raw.githubusercontent.com/nandurpm/poly-pmna-pdf-files/0123456789abcdef0123456789abcdef01234567/notes/2021/3132/v1/9004-3132.pdf",
+        indexUrl: "https://api.github.com/repos/nandurpm/poly-pmna-pdf-files/contents/manifests/notes-2021.json?ref=main",
+        fileName: "9004-3132.pdf",
+        sourceLabel: "3132",
+        hint: { subjectCode: "3132" },
+      },
+    ];
+    const allCandidates = [...badCandidates, ...goodCandidates];
+    const fetchedUrls: string[] = [];
+    const pdfLoader = async (c: IngestionCandidate) => {
+      fetchedUrls.push(c.sourceUrl);
+      const goodIdx = goodCandidates.findIndex((g) => g.sourceUrl === c.sourceUrl);
+      if (goodIdx >= 0) return goodBytes[goodIdx];
+      // Legacy wrong-revision paper -> deterministic quarantine.
+      return makePdf(BOARD_1001_SUPP_NOV2022.replace("Revision 2021", "Revision 2015"));
+    };
+
+    const batch1 = await executeResourceIngestion({
+      supabase: client,
+      caller: ADMIN,
+      force: true,
+      limit: 8,
+      fixtureCandidates: allCandidates,
+      pdfLoader,
+      catalogOverride: CATALOG_OVERRIDE,
+      now: () => NOW,
+    });
+    assert.equal(batch1.body.inserted, 0);
+    assert.equal(batch1.body.quarantined, 8);
+    assert.equal(batch1.body.remaining, 4);
+
+    const batch2 = await executeResourceIngestion({
+      supabase: client,
+      caller: ADMIN,
+      force: true,
+      limit: 8,
+      fixtureCandidates: allCandidates,
+      pdfLoader,
+      catalogOverride: CATALOG_OVERRIDE,
+      now: () => NOW,
+    });
+    assert.equal(batch2.body.inserted, 4, "batch 2 must publish the 4 valid PDFs behind the quarantined head");
+    assert.equal(batch2.body.quarantined, 0);
+    assert.equal(batch2.body.remaining, 0);
+    assert.deepEqual(state.planForceValues, [false, false], "SQL p_force must always be false");
+    assert.equal(
+      fetchedUrls.filter((u) => badCandidates.some((b) => b.sourceUrl === u)).length,
+      8,
+      "each quarantined PDF must be downloaded exactly once, never retried on batch 2",
+    );
+    for (const bad of badCandidates) {
+      assert.equal(state.queue.get(bad.sourceUrl)?.attempts, 1);
+      assert.equal(state.queue.get(bad.sourceUrl)?.status, "quarantined");
+    }
+  });
+
+  it("caps transient fetch failures at 3 attempts even with force=true while draining valid items behind them", async () => {
+    const { state, client } = createMockSupabase();
+    const flaky = nssCandidate("1000-flaky.pdf", "1001");
+    const valid = nssCandidate("9000-3021.pdf", "3021", "ME");
+    let flakyFetches = 0;
+    const runBatch = () =>
+      executeResourceIngestion({
+        supabase: client,
+        caller: ADMIN,
+        force: true,
+        limit: 2,
+        fixtureCandidates: [flaky, valid],
+        pdfLoader: async (c) => {
+          if (c.sourceUrl === flaky.sourceUrl) {
+            flakyFetches += 1;
+            throw new Error("socket hang up");
+          }
+          return makePdf(BOARD_3021_REG_APR2024);
+        },
+        catalogOverride: CATALOG_OVERRIDE,
+        now: () => NOW,
+      });
+
+    const r1 = await runBatch();
+    assert.equal(r1.body.failed, 1);
+    assert.equal(r1.body.inserted, 1);
+    assert.equal(r1.body.remaining, 1);
+    await runBatch();
+    const r3 = await runBatch();
+    assert.equal(r3.body.remaining, 0, "attempts>=3 failed rows leave the retryable queue");
+    const r4 = await runBatch();
+    assert.equal(flakyFetches, 3, "flaky item must never be fetched a 4th time");
+    assert.equal(r4.body.failed, 0);
+    assert.equal(state.queue.get(flaky.sourceUrl)?.attempts, 3);
   });
 
   it("recovers from empty file_name in plan rows without client validation drops", async () => {

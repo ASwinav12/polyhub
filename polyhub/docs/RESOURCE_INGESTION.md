@@ -114,6 +114,15 @@ from the **Admin Console → Ingestion** tab or the CLI with an admin account.
 
 Super admins can edit all four from **Admin Console → Ingestion → Settings**.
 
+## Queue, quarantine & retry semantics
+
+- **`force` / `--force` bypasses only the scheduled cooldown and kill-switch.** It is **never** forwarded as SQL `p_force: true`. Passing `p_force: true` to `resource_ingestion_plan` resets every rediscovered `quarantined`/`failed` row back to `discovered` while keeping its original `created_at`; because the queue is ordered by `(created_at ASC, source_url ASC)`, those rows permanently occupy the front of every batch (0 published, frozen `remaining`) and bypass the 3-attempt failure cap.
+- **Transient failures (`failed`):** retried automatically up to `attempts < 3`, then parked (`remaining` / `retryable` exclude them).
+- **Deterministic validation failures (`quarantined`):** never retried automatically. Re-allow a specific PDF only from **Admin Console → Ingestion → Quarantined → Allow / retry** (`admin_allow_resource_ingestion`, audited in `moderation_logs`), which resets that single item to `discovered` with `attempts = 0`.
+- **Events vs unique rows:** `quarantined_count` per run (and the exhaustive-sync session's `quarantine events` total) counts item outcomes across batches; the dashboard's **Quarantined** card counts unique `resource_ingestion_items` rows (`quarantined + failed`).
+- **One sync at a time:** Postgres holds its advisory lock only inside each `plan`/`commit` RPC, not during PDF download/verification. Run exhaustive sync in **one** browser tab only; the panel disables single-batch buttons while exhaustive sync runs and auto-pauses if another tab/CLI commits a run during the session.
+- **Verified completion:** exhaustive sync reports **Complete** only after every selected `(source, revision)` step reports `remaining = 0` without stalling or hitting the 250-batch step cap **and** an independent queue read confirms `0` eligible retryable rows.
+
 ## Dry-run / preview mode
 
 Dry-run performs discovery, real PDF downloads, text extraction, Rev 2021 verification and

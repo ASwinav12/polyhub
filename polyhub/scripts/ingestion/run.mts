@@ -75,7 +75,7 @@ Usage: tsx scripts/ingestion/run.mts [flags]
   --revision=<scheme>  ${REVISION_SCHEMES.join(" | ")} (default: all verified revisions)
   --limit=<1-${MAX_BATCH_LIMIT}>         PDFs per batch (default: app_settings ingestion.batch_size, 4)
   --batches=<1-50>     Consecutive live batches to run until the queue is empty (default: 1)
-  --force              Bypass cooldown and retry quarantined/failed items (admin only)
+  --force              Bypass scheduled cooldown (never resets quarantined items)
   --check              Print catalog counts, queue status, dedup totals and search hits only
   --query=<text>       With --check, run global_search(<text>) and print matching resources
   --json               Print machine-readable JSON
