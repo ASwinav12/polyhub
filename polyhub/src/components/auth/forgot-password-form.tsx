@@ -5,6 +5,7 @@ import { Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Alert, Spinner } from "@/components/ui/feedback";
 import { Field, Input } from "@/components/ui/form";
+import { describeAuthError } from "@/lib/auth-errors";
 import { createEmailFlowClient } from "@/lib/supabase/email-flow";
 
 export function ForgotPasswordForm() {
@@ -29,7 +30,7 @@ export function ForgotPasswordForm() {
     });
     setBusy(false);
     if (resetError) {
-      setError("Could not send the reset email right now. Please try again later.");
+      setError(describeAuthError(resetError, "recovery").message);
       return;
     }
     setSent(true);

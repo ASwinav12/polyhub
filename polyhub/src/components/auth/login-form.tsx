@@ -3,11 +3,12 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogIn, Mail } from "lucide-react";
+import { ExternalLink, LogIn, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Alert, Spinner } from "@/components/ui/feedback";
 import { Field, Input } from "@/components/ui/form";
-import { createClient } from "@/lib/supabase/client";
+import { describeAuthError } from "@/lib/auth-errors";
+import { canPersistSessionCookies, createClient } from "@/lib/supabase/client";
 import { createEmailFlowClient } from "@/lib/supabase/email-flow";
 import { loginSchema } from "@/lib/validations";
 
@@ -18,13 +19,26 @@ export function LoginForm({ next, message }: { next: string; message?: string })
   const [error, setError] = useState<string | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
   const [resent, setResent] = useState(false);
+  const [cookiesBlocked, setCookiesBlocked] = useState(false);
+  const [currentUrl, setCurrentUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  function checkCookieSupport() {
+    if (!cookiesBlocked && !canPersistSessionCookies()) {
+      setCurrentUrl(window.location.href);
+      setCookiesBlocked(true);
+    }
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
     setUnconfirmed(null);
     setResent(false);
+    if (!canPersistSessionCookies()) {
+      checkCookieSupport();
+      return;
+    }
     const parsed = loginSchema.safeParse({ email, password });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "Check your details.");
@@ -38,25 +52,22 @@ export function LoginForm({ next, message }: { next: string; message?: string })
     });
     setBusy(false);
     if (signInError) {
-      const code = (signInError as { code?: string }).code ?? "";
-      if (code === "email_not_confirmed" || /email not confirmed/i.test(signInError.message)) {
-        setUnconfirmed(parsed.data.email);
-        setError("Your email address has not been confirmed yet. Open the confirmation link we sent you, or send a new one below.");
-        return;
-      }
-      setError("Incorrect email or password. Please try again.");
+      const described = describeAuthError(signInError, "login");
+      if (described.kind === "unconfirmed") setUnconfirmed(parsed.data.email);
+      setError(described.message);
       return;
     }
-    // The session cookie is set, so the destination is fetched with it. Do not
-    // refresh here: the proxy redirects /login for a signed-in user, and the
-    // Next.js client cannot decode a redirected RSC response — it logs an error
-    // and falls back to a full page load.
-    router.push(next);
+    // Navigate to the destination first, then refresh so the destination's RSC
+    // payload and navbar pick up the new session cookie instead of serving a
+    // cached signed-out tree. (Never call refresh() while still on /login.)
+    router.replace(next);
+    router.refresh();
   }
 
   async function resendConfirmation() {
     if (!unconfirmed) return;
     setBusy(true);
+    setError(null);
     const auth = createEmailFlowClient();
     const { error: resendError } = await auth.auth.resend({
       type: "signup",
@@ -65,7 +76,7 @@ export function LoginForm({ next, message }: { next: string; message?: string })
     });
     setBusy(false);
     if (resendError) {
-      setError("Could not send the confirmation email right now. Please try again later.");
+      setError(describeAuthError(resendError, "resend").message);
       return;
     }
     setResent(true);
@@ -73,6 +84,23 @@ export function LoginForm({ next, message }: { next: string; message?: string })
 
   return (
     <form onSubmit={(event) => void submit(event)} className="space-y-4" noValidate>
+      {cookiesBlocked && (
+        <Alert variant="warning" title="Open in a new tab to sign in">
+          <p>
+            This embedded preview blocks session cookies, so signing in here would immediately return you to this page.
+          </p>
+          {currentUrl && (
+            <a
+              href={currentUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-2 inline-flex items-center gap-1.5 font-medium text-brand hover:underline"
+            >
+              <ExternalLink className="h-3.5 w-3.5" /> Open PolyHub in a new browser tab
+            </a>
+          )}
+        </Alert>
+      )}
       {message && <Alert variant="success">{message}</Alert>}
       {error && <Alert variant="error">{error}</Alert>}
       {resent && <Alert variant="success">If an unconfirmed account exists for that address, a new confirmation link is on its way.</Alert>}
@@ -83,6 +111,7 @@ export function LoginForm({ next, message }: { next: string; message?: string })
           type="email"
           autoComplete="email"
           value={email}
+          onFocus={checkCookieSupport}
           onChange={(event) => setEmail(event.target.value)}
           placeholder="you@example.com"
         />
@@ -114,7 +143,7 @@ export function LoginForm({ next, message }: { next: string; message?: string })
         </Button>
       )}
 
-      <Button type="submit" size="lg" className="w-full" disabled={busy}>
+      <Button type="submit" size="lg" className="w-full" disabled={busy || cookiesBlocked}>
         {busy ? <Spinner /> : <LogIn className="h-4 w-4" />}
         Sign in
       </Button>

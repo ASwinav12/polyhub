@@ -16,24 +16,19 @@ The route accepts two link shapes:
 - `?token_hash=…&type=…` — works in any browser. The templates below use it.
 - `?code=…` — a PKCE authorization code, which only works in the browser that started that flow.
 
-**Required before launch:** paste all three templates below into the dashboard.
-The project currently has Supabase’s default `{{ .ConfirmationURL }}` templates.
-PolyHub’s email requests use implicit flow; those default links redirect with
-session tokens in a URL fragment, which this server route cannot read. They
-are not compatible with this integration. Do not treat the integration as
-production-ready until the templates are applied and real links tested.
+**Production note (2026-12-06):** Site URL is `https://polyhub-beta.vercel.app` and the three custom `token_hash` templates are applied — **but all three have a stray leading `html` line** from copying the code-fence info string. Copy ONLY the `<h2>…</p>` HTML below (never the ```` ```html ```` line). An invite template (`invite-user.html`) is also provided and routes to `/set-password`.
 
 ## Settings
 
 | Setting | Value | Set by |
 | --- | --- | --- |
-| Site URL | `http://localhost:3000` for local testing; set to the actual HTTPS production origin before launch | Dashboard |
-| Redirect URLs | Keep localhost for development; add the actual HTTPS production `/auth/confirm` URL and needed query patterns before launch | Dashboard |
+| Site URL | `https://polyhub-beta.vercel.app` (production) | Live / `configure-auth.mjs` |
+| Redirect URLs | `https://polyhub-beta.vercel.app/**`, `/auth/confirm*`, `http://localhost:3000/**`, `http://localhost:3100/**`, current `https://*-<sandbox>.e2b.app/**` (merged, never wiped) | Live / `configure-auth.mjs` |
 | Confirm email | On (`mailer_autoconfirm = false`) | Already enabled |
 | Secure email change | On | already on |
-| Minimum password length | 8 | Dashboard; currently 6 |
-| Email sending rate limit | Set an appropriate limit within your provider’s allowance | Dashboard; currently 2 per hour |
-| SMTP | Resend (see below) | Dashboard; not yet configured |
+| Minimum password length | 8 | Dashboard (live still 6) / `configure-auth.mjs` |
+| Email sending rate limit | 30/hour currently live (100/hour via script default) | Dashboard / `configure-auth.mjs` |
+| SMTP | Resend `smtp.resend.com:465` — **sender must NOT be `@gmail.com`** (currently broken; see `EMAIL_AUTH_REPORT.md`) | Dashboard / `--smtp-sender` |
 
 The email rate limit applies to the whole project as soon as Confirm email is
 on. Supabase's default is 2 per hour, which is enough for testing only.
@@ -133,3 +128,18 @@ to Git.
 ## Verification status
 
 Confirmation, sign-in, session persistence and sign-out were tested against the live project. The confirmation route was tested with the hash from a delivered signup email; the actual default email link was not validated and is not compatible as explained above. Password recovery and secure email change were tested using synthetic database-issued tokens, not delivered emails. A real reset request returned HTTP 429 (`over_email_send_rate_limit`). SMTP, the dashboard templates, resend, and real recovery and change-email delivery remain to be tested after configuration. The automated QA suite uses database fixtures and does not test email delivery.
+
+**Invite user** — subject: `You are invited to PolyHub`
+
+```html
+<h2>You've been invited to PolyHub</h2>
+<p>An administrator invited {{ .Email }} to join PolyHub.</p>
+<p><a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=invite&amp;next=/set-password">Accept invitation and set your password</a></p>
+<p>This link expires shortly. If you were not expecting this invitation, you can ignore this email.</p>
+```
+
+## Resend sender rules (critical)
+
+- **Never** use a `@gmail.com` (or Yahoo/Outlook/iCloud) address as the Resend sender — Resend rejects it at SMTP time and Supabase rolls back every signup/recovery/email-change send.
+- `onboarding@resend.dev` works immediately **only to the Resend account owner's own email** (`aswinav277@gmail.com` and `+aliases`).
+- Sending to students at arbitrary addresses requires adding and verifying your own domain in **Resend → Domains** and using e.g. `noreply@your-domain.com`.
