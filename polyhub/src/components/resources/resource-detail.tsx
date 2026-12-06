@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Calendar, Download, FileText, ShieldCheck, Tag, User } from "lucide-react";
+import { Calendar, Download, ExternalLink, FileText, ShieldCheck, Tag, User } from "lucide-react";
 import { BookmarkButton } from "@/components/resources/bookmark-button";
 import { DownloadButton } from "@/components/resources/download-button";
 import { PdfPreview } from "@/components/resources/pdf-preview";
@@ -9,6 +9,7 @@ import { ResourceCard, resourceTypeLabel } from "@/components/resources/resource
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { RESOURCE_ROUTES, type ResourceKind } from "@/lib/constants";
+import { INGESTION_SOURCES, isIngestionSourceId } from "@/lib/ingestion/config";
 import type { ImportantQuestion, Material, Paper } from "@/lib/types";
 import { formatBytes, formatCount, formatDate, publicFileUrl } from "@/lib/utils";
 
@@ -182,10 +183,35 @@ export function ResourceDetail({
 
           <Card className="p-5">
             <h2 className="text-sm font-semibold text-ink">About verification</h2>
-            <p className="mt-2 text-sm leading-relaxed text-muted">
-              This resource was submitted by a student and reviewed by a moderator before being published. If something is
-              wrong with it, use the report button and it will be re-checked.
-            </p>
+            {resource.source_url ? (
+              <div className="mt-2 space-y-2 text-sm leading-relaxed text-muted">
+                <p>
+                  Automatically ingested from{" "}
+                  <strong className="font-medium text-ink">
+                    {isIngestionSourceId(resource.ingestion_source)
+                      ? INGESTION_SOURCES[resource.ingestion_source].institution
+                      : (resource.contributor_name ?? "a verified educational source")}
+                  </strong>
+                  , checked for Revision 2021 syllabus match, PDF integrity and duplicates, and published by PolyHub
+                  moderation.
+                </p>
+                {resource.synced_at && <p className="text-xs">Source synced {formatDate(resource.synced_at)}.</p>}
+                <a
+                  href={resource.source_url}
+                  target="_blank"
+                  rel="noopener noreferrer nofollow"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
+                >
+                  View original document <ExternalLink className="h-3 w-3" />
+                </a>
+                <p className="text-xs">Copyright remains with the source institution. Report any issue for review.</p>
+              </div>
+            ) : (
+              <p className="mt-2 text-sm leading-relaxed text-muted">
+                This resource was submitted by a student and reviewed by a moderator before being published. If something
+                is wrong with it, use the report button and it will be re-checked.
+              </p>
+            )}
           </Card>
 
           {related.length > 0 && (

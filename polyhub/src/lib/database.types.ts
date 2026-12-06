@@ -425,14 +425,14 @@ isOneToOne: false
                   ]
                 },"important_questions": {
                   Row: {
-                    "academic_year": string | null,"approved_at": string,"approved_by": string | null,"branch_id": string | null,"content": string | null,"contributor_id": string | null,"contributor_name": string | null,"course_id": string,"created_at": string,"description": string | null,"download_count": number,"file_hash": string | null,"file_name": string | null,"file_path": string | null,"file_size": number | null,"id": string,"is_premium": boolean,"is_published": boolean,"is_verified": boolean,"mime_type": string | null,"page_count": number | null,"semester_id": string,"subject_code": string | null,"subject_id": string | null,"submission_id": string | null,"title": string,"updated_at": string
+                    "academic_year": string | null,"approved_at": string,"approved_by": string | null,"branch_id": string | null,"content": string | null,"contributor_id": string | null,"contributor_name": string | null,"course_id": string,"created_at": string,"dedup_key": string | null,"description": string | null,"download_count": number,"file_hash": string | null,"file_name": string | null,"file_path": string | null,"file_size": number | null,"id": string,"ingestion_source": string | null,"is_premium": boolean,"is_published": boolean,"is_verified": boolean,"mime_type": string | null,"page_count": number | null,"semester_id": string,"source_index_url": string | null,"source_url": string | null,"subject_code": string | null,"subject_id": string | null,"submission_id": string | null,"synced_at": string | null,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "academic_year"?: string | null,"approved_at"?: string,"approved_by"?: string | null,"branch_id"?: string | null,"content"?: string | null,"contributor_id"?: string | null,"contributor_name"?: string | null,"course_id": string,"created_at"?: string,"description"?: string | null,"download_count"?: number,"file_hash"?: string | null,"file_name"?: string | null,"file_path"?: string | null,"file_size"?: number | null,"id"?: string,"is_premium"?: boolean,"is_published"?: boolean,"is_verified"?: boolean,"mime_type"?: string | null,"page_count"?: number | null,"semester_id": string,"subject_code"?: string | null,"subject_id"?: string | null,"submission_id"?: string | null,"title": string,"updated_at"?: string
+                    "academic_year"?: string | null,"approved_at"?: string,"approved_by"?: string | null,"branch_id"?: string | null,"content"?: string | null,"contributor_id"?: string | null,"contributor_name"?: string | null,"course_id": string,"created_at"?: string,"dedup_key"?: string | null,"description"?: string | null,"download_count"?: number,"file_hash"?: string | null,"file_name"?: string | null,"file_path"?: string | null,"file_size"?: number | null,"id"?: string,"ingestion_source"?: string | null,"is_premium"?: boolean,"is_published"?: boolean,"is_verified"?: boolean,"mime_type"?: string | null,"page_count"?: number | null,"semester_id": string,"source_index_url"?: string | null,"source_url"?: string | null,"subject_code"?: string | null,"subject_id"?: string | null,"submission_id"?: string | null,"synced_at"?: string | null,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "academic_year"?: string | null,"approved_at"?: string,"approved_by"?: string | null,"branch_id"?: string | null,"content"?: string | null,"contributor_id"?: string | null,"contributor_name"?: string | null,"course_id"?: string,"created_at"?: string,"description"?: string | null,"download_count"?: number,"file_hash"?: string | null,"file_name"?: string | null,"file_path"?: string | null,"file_size"?: number | null,"id"?: string,"is_premium"?: boolean,"is_published"?: boolean,"is_verified"?: boolean,"mime_type"?: string | null,"page_count"?: number | null,"semester_id"?: string,"subject_code"?: string | null,"subject_id"?: string | null,"submission_id"?: string | null,"title"?: string,"updated_at"?: string
+                    "academic_year"?: string | null,"approved_at"?: string,"approved_by"?: string | null,"branch_id"?: string | null,"content"?: string | null,"contributor_id"?: string | null,"contributor_name"?: string | null,"course_id": string,"created_at"?: string,"dedup_key"?: string | null,"description"?: string | null,"download_count"?: number,"file_hash"?: string | null,"file_name"?: string | null,"file_path"?: string | null,"file_size"?: number | null,"id"?: string,"ingestion_source"?: string | null,"is_premium"?: boolean,"is_published"?: boolean,"is_verified"?: boolean,"mime_type"?: string | null,"page_count"?: number | null,"semester_id": string,"source_index_url"?: string | null,"source_url"?: string | null,"subject_code"?: string | null,"subject_id"?: string | null,"submission_id"?: string | null,"synced_at"?: string | null,"title": string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -595,14 +595,14 @@ isOneToOne: false
                   ]
                 },"previous_year_papers": {
                   Row: {
-                    "approved_at": string,"approved_by": string | null,"branch_id": string | null,"contributor_id": string | null,"contributor_name": string | null,"course_id": string,"created_at": string,"description": string | null,"download_count": number,"exam_session": string,"exam_type": string,"exam_year": number,"file_hash": string | null,"file_name": string,"file_path": string,"file_size": number,"id": string,"is_premium": boolean,"is_published": boolean,"is_verified": boolean,"mime_type": string,"page_count": number | null,"semester_id": string,"subject_code": string | null,"subject_id": string | null,"submission_id": string | null,"title": string,"updated_at": string
+                    "approved_at": string,"approved_by": string | null,"branch_id": string | null,"contributor_id": string | null,"contributor_name": string | null,"course_id": string,"created_at": string,"dedup_key": string | null,"description": string | null,"download_count": number,"exam_session": string,"exam_type": string,"exam_year": number,"file_hash": string | null,"file_name": string,"file_path": string,"file_size": number,"id": string,"ingestion_source": string | null,"is_premium": boolean,"is_published": boolean,"is_verified": boolean,"mime_type": string,"page_count": number | null,"semester_id": string,"source_index_url": string | null,"source_url": string | null,"subject_code": string | null,"subject_id": string | null,"submission_id": string | null,"synced_at": string | null,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "approved_at"?: string,"approved_by"?: string | null,"branch_id"?: string | null,"contributor_id"?: string | null,"contributor_name"?: string | null,"course_id": string,"created_at"?: string,"description"?: string | null,"download_count"?: number,"exam_session": string,"exam_type"?: string,"exam_year": number,"file_hash"?: string | null,"file_name": string,"file_path": string,"file_size": number,"id"?: string,"is_premium"?: boolean,"is_published"?: boolean,"is_verified"?: boolean,"mime_type"?: string,"page_count"?: number | null,"semester_id": string,"subject_code"?: string | null,"subject_id"?: string | null,"submission_id"?: string | null,"title": string,"updated_at"?: string
+                    "approved_at"?: string,"approved_by"?: string | null,"branch_id"?: string | null,"contributor_id"?: string | null,"contributor_name"?: string | null,"course_id": string,"created_at"?: string,"dedup_key"?: string | null,"description"?: string | null,"download_count"?: number,"exam_session": string,"exam_type"?: string,"exam_year": number,"file_hash"?: string | null,"file_name": string,"file_path": string,"file_size": number,"id"?: string,"ingestion_source"?: string | null,"is_premium"?: boolean,"is_published"?: boolean,"is_verified"?: boolean,"mime_type"?: string,"page_count"?: number | null,"semester_id": string,"source_index_url"?: string | null,"source_url"?: string | null,"subject_code"?: string | null,"subject_id"?: string | null,"submission_id"?: string | null,"synced_at"?: string | null,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "approved_at"?: string,"approved_by"?: string | null,"branch_id"?: string | null,"contributor_id"?: string | null,"contributor_name"?: string | null,"course_id"?: string,"created_at"?: string,"description"?: string | null,"download_count"?: number,"exam_session"?: string,"exam_type"?: string,"exam_year"?: number,"file_hash"?: string | null,"file_name"?: string,"file_path"?: string,"file_size"?: number,"id"?: string,"is_premium"?: boolean,"is_published"?: boolean,"is_verified"?: boolean,"mime_type"?: string,"page_count"?: number | null,"semester_id"?: string,"subject_code"?: string | null,"subject_id"?: string | null,"submission_id"?: string | null,"title"?: string,"updated_at"?: string
+                    "approved_at"?: string,"approved_by"?: string | null,"branch_id"?: string | null,"contributor_id"?: string | null,"contributor_name"?: string | null,"course_id": string,"created_at"?: string,"dedup_key"?: string | null,"description"?: string | null,"download_count"?: number,"exam_session": string,"exam_type"?: string,"exam_year": number,"file_hash"?: string | null,"file_name": string,"file_path": string,"file_size": number,"id"?: string,"ingestion_source"?: string | null,"is_premium"?: boolean,"is_published"?: boolean,"is_verified"?: boolean,"mime_type"?: string,"page_count"?: number | null,"semester_id": string,"source_index_url"?: string | null,"source_url"?: string | null,"subject_code"?: string | null,"subject_id"?: string | null,"submission_id"?: string | null,"synced_at"?: string | null,"title": string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -688,6 +688,66 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"resource_ingestion_exclusions": {
+                  Row: {
+                    "created_at": string,"dedup_key": string | null,"excluded_by": string | null,"file_hash": string | null,"id": string,"ingestion_source": string | null,"kind": string | null,"reason": string | null,"source_url": string | null,"title": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"dedup_key"?: string | null,"excluded_by"?: string | null,"file_hash"?: string | null,"id"?: string,"ingestion_source"?: string | null,"kind"?: string | null,"reason"?: string | null,"source_url"?: string | null,"title"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"dedup_key"?: string | null,"excluded_by"?: string | null,"file_hash"?: string | null,"id"?: string,"ingestion_source"?: string | null,"kind"?: string | null,"reason"?: string | null,"source_url"?: string | null,"title"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "resource_ingestion_exclusions_excluded_by_fkey"
+      columns: ["excluded_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"resource_ingestion_items": {
+                  Row: {
+                    "attempts": number,"created_at": string,"dedup_key": string | null,"details": NonNullable<Json>,"expected_sha256": string | null,"file_hash": string | null,"file_name": string | null,"hint": NonNullable<Json>,"id": string,"ingestion_source": string,"last_attempt_at": string | null,"reason": string | null,"resource_id": string | null,"resource_kind": string | null,"source_index_url": string | null,"source_label": string | null,"source_url": string,"status": string,"subject_code": string | null,"submission_id": string | null,"title": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempts"?: number,"created_at"?: string,"dedup_key"?: string | null,"details"?: NonNullable<Json>,"expected_sha256"?: string | null,"file_hash"?: string | null,"file_name"?: string | null,"hint"?: NonNullable<Json>,"id"?: string,"ingestion_source": string,"last_attempt_at"?: string | null,"reason"?: string | null,"resource_id"?: string | null,"resource_kind"?: string | null,"source_index_url"?: string | null,"source_label"?: string | null,"source_url": string,"status"?: string,"subject_code"?: string | null,"submission_id"?: string | null,"title"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "attempts"?: number,"created_at"?: string,"dedup_key"?: string | null,"details"?: NonNullable<Json>,"expected_sha256"?: string | null,"file_hash"?: string | null,"file_name"?: string | null,"hint"?: NonNullable<Json>,"id"?: string,"ingestion_source": string,"last_attempt_at"?: string | null,"reason"?: string | null,"resource_id"?: string | null,"resource_kind"?: string | null,"source_index_url"?: string | null,"source_label"?: string | null,"source_url": string,"status"?: string,"subject_code"?: string | null,"submission_id"?: string | null,"title"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "resource_ingestion_items_submission_id_fkey"
+      columns: ["submission_id"]
+isOneToOne: false
+      referencedRelation: "student_submissions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"resource_ingestion_runs": {
+                  Row: {
+                    "actor_id": string | null,"details": NonNullable<Json>,"discovered_count": number,"dry_run": boolean,"duplicate_count": number,"duration_ms": number | null,"error_code": string | null,"error_message": string | null,"examined_count": number,"excluded_count": number,"failed_count": number,"finished_at": string,"id": string,"inserted_count": number,"quarantined_count": number,"queued_count": number,"remaining_count": number,"source_filter": string | null,"started_at": string,"status": string,"trigger_source": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actor_id"?: string | null,"details"?: NonNullable<Json>,"discovered_count"?: number,"dry_run"?: boolean,"duplicate_count"?: number,"duration_ms"?: number | null,"error_code"?: string | null,"error_message"?: string | null,"examined_count"?: number,"excluded_count"?: number,"failed_count"?: number,"finished_at"?: string,"id"?: string,"inserted_count"?: number,"quarantined_count"?: number,"queued_count"?: number,"remaining_count"?: number,"source_filter"?: string | null,"started_at": string,"status": string,"trigger_source": string
+                  }
+                  Update: {
+                    "actor_id"?: string | null,"details"?: NonNullable<Json>,"discovered_count"?: number,"dry_run"?: boolean,"duplicate_count"?: number,"duration_ms"?: number | null,"error_code"?: string | null,"error_message"?: string | null,"examined_count"?: number,"excluded_count"?: number,"failed_count"?: number,"finished_at"?: string,"id"?: string,"inserted_count"?: number,"quarantined_count"?: number,"queued_count"?: number,"remaining_count"?: number,"source_filter"?: string | null,"started_at": string,"status": string,"trigger_source": string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "resource_ingestion_runs_actor_id_fkey"
+      columns: ["actor_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"reports": {
                   Row: {
@@ -787,14 +847,14 @@ isOneToOne: false
                   ]
                 },"study_materials": {
                   Row: {
-                    "academic_year": string | null,"approved_at": string,"approved_by": string | null,"branch_id": string | null,"contributor_id": string | null,"contributor_name": string | null,"course_id": string,"created_at": string,"description": string | null,"download_count": number,"file_hash": string | null,"file_name": string,"file_path": string,"file_size": number,"id": string,"is_premium": boolean,"is_published": boolean,"is_verified": boolean,"material_type": Database["public"]['Enums']["material_type"],"mime_type": string,"page_count": number | null,"semester_id": string,"subject_code": string | null,"subject_id": string | null,"submission_id": string | null,"title": string,"updated_at": string
+                    "academic_year": string | null,"approved_at": string,"approved_by": string | null,"branch_id": string | null,"contributor_id": string | null,"contributor_name": string | null,"course_id": string,"created_at": string,"dedup_key": string | null,"description": string | null,"download_count": number,"file_hash": string | null,"file_name": string,"file_path": string,"file_size": number,"id": string,"ingestion_source": string | null,"is_premium": boolean,"is_published": boolean,"is_verified": boolean,"material_type": Database["public"]['Enums']["material_type"],"mime_type": string,"page_count": number | null,"semester_id": string,"source_index_url": string | null,"source_url": string | null,"subject_code": string | null,"subject_id": string | null,"submission_id": string | null,"synced_at": string | null,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "academic_year"?: string | null,"approved_at"?: string,"approved_by"?: string | null,"branch_id"?: string | null,"contributor_id"?: string | null,"contributor_name"?: string | null,"course_id": string,"created_at"?: string,"description"?: string | null,"download_count"?: number,"file_hash"?: string | null,"file_name": string,"file_path": string,"file_size": number,"id"?: string,"is_premium"?: boolean,"is_published"?: boolean,"is_verified"?: boolean,"material_type": Database["public"]['Enums']["material_type"],"mime_type"?: string,"page_count"?: number | null,"semester_id": string,"subject_code"?: string | null,"subject_id"?: string | null,"submission_id"?: string | null,"title": string,"updated_at"?: string
+                    "academic_year"?: string | null,"approved_at"?: string,"approved_by"?: string | null,"branch_id"?: string | null,"contributor_id"?: string | null,"contributor_name"?: string | null,"course_id": string,"created_at"?: string,"dedup_key"?: string | null,"description"?: string | null,"download_count"?: number,"file_hash"?: string | null,"file_name": string,"file_path": string,"file_size": number,"id"?: string,"ingestion_source"?: string | null,"is_premium"?: boolean,"is_published"?: boolean,"is_verified"?: boolean,"material_type": Database["public"]['Enums']["material_type"],"mime_type"?: string,"page_count"?: number | null,"semester_id": string,"source_index_url"?: string | null,"source_url"?: string | null,"subject_code"?: string | null,"subject_id"?: string | null,"submission_id"?: string | null,"synced_at"?: string | null,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "academic_year"?: string | null,"approved_at"?: string,"approved_by"?: string | null,"branch_id"?: string | null,"contributor_id"?: string | null,"contributor_name"?: string | null,"course_id"?: string,"created_at"?: string,"description"?: string | null,"download_count"?: number,"file_hash"?: string | null,"file_name"?: string,"file_path"?: string,"file_size"?: number,"id"?: string,"is_premium"?: boolean,"is_published"?: boolean,"is_verified"?: boolean,"material_type"?: Database["public"]['Enums']["material_type"],"mime_type"?: string,"page_count"?: number | null,"semester_id"?: string,"subject_code"?: string | null,"subject_id"?: string | null,"submission_id"?: string | null,"title"?: string,"updated_at"?: string
+                    "academic_year"?: string | null,"approved_at"?: string,"approved_by"?: string | null,"branch_id"?: string | null,"contributor_id"?: string | null,"contributor_name"?: string | null,"course_id": string,"created_at"?: string,"dedup_key"?: string | null,"description"?: string | null,"download_count"?: number,"file_hash"?: string | null,"file_name": string,"file_path": string,"file_size": number,"id"?: string,"ingestion_source"?: string | null,"is_premium"?: boolean,"is_published"?: boolean,"is_verified"?: boolean,"material_type": Database["public"]['Enums']["material_type"],"mime_type"?: string,"page_count"?: number | null,"semester_id": string,"source_index_url"?: string | null,"source_url"?: string | null,"subject_code"?: string | null,"subject_id"?: string | null,"submission_id"?: string | null,"synced_at"?: string | null,"title": string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -986,6 +1046,9 @@ isOneToOne: false
             "accept_doubt_answer":
 { Args: { "p_answer_id": string }; Returns: undefined
                            },
+"admin_allow_resource_ingestion":
+{ Args: { "p_exclusion_id"?: string,"p_item_id"?: string }; Returns: undefined
+                           },
 "admin_approve_submission":
 { Args: { "p_overrides"?: Json,"p_public_file_path"?: string,"p_submission_id": string }; Returns: Json
                            },
@@ -1055,6 +1118,12 @@ isOneToOne: false
 "increment_doubt_view":
 { Args: { "p_question_id": string }; Returns: undefined
                            },
+"ingestion_norm_text":
+{ Args: { "p_value": string }; Returns: string
+                           },
+"ingestion_url_allowed":
+{ Args: { "p_url": string }; Returns: boolean
+                           },
 "is_active_user":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
@@ -1084,6 +1153,15 @@ isOneToOne: false
                            },
 "request_account_deletion":
 { Args: { "p_reason"?: string }; Returns: undefined
+                           },
+"resource_ingestion_commit":
+{ Args: { "p_items": Json,"p_run": Json,"p_sync_secret"?: string }; Returns: Json
+                           },
+"resource_ingestion_plan":
+{ Args: { "p_candidates": Json,"p_dry_run"?: boolean,"p_force"?: boolean,"p_limit"?: number,"p_sync_secret"?: string }; Returns: Json
+                           },
+"resource_ingestion_status":
+{ Args: { "p_sync_secret"?: string }; Returns: Json
                            },
 "track_page_view":
 { Args: { "p_path": string }; Returns: undefined

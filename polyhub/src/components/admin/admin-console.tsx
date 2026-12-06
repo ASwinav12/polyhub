@@ -12,6 +12,7 @@ import {
   EyeOff,
   FileCheck2,
   Flag,
+  FolderSync,
   HardDrive,
   History,
   LayoutDashboard,
@@ -21,6 +22,7 @@ import {
   Users,
   Video,
 } from "lucide-react";
+import { AdminIngestionPanel } from "@/components/admin/ingestion-panel";
 import { SubmissionReview } from "@/components/admin/submission-review";
 import { RESOURCE_KIND_LABEL, RESOURCE_PATH, useAdminAction } from "@/components/admin/admin-helpers";
 import {
@@ -49,6 +51,7 @@ const TABS = [
   { id: "content", label: "Content", icon: BookOpen },
   { id: "videos", label: "Videos", icon: Video },
   { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "ingestion", label: "Ingestion", icon: FolderSync },
   { id: "reports", label: "Reports", icon: Flag },
   { id: "community", label: "Community", icon: MessageSquare },
   { id: "users", label: "Users", icon: Users },
@@ -465,6 +468,7 @@ export function AdminConsole({
               onDone={refresh}
             />
           )}
+          {tab === "ingestion" && <AdminIngestionPanel role={role} onDone={refresh} />}
           {tab === "reports" && <AdminReportsPanel overview={overview} onDone={refresh} />}
           {tab === "community" && <AdminCommunityPanel overview={overview} onDone={refresh} />}
           {tab === "users" && (

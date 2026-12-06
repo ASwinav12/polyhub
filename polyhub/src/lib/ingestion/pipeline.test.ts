@@ -1,0 +1,535 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { SyncCaller } from "@/lib/sbte/sync";
+import { executeResourceIngestion, inScopeSubjects, type IngestionSupabaseClient } from "@/lib/ingestion/pipeline";
+import type { CommitItem, IngestionCandidate, VerifiedResource } from "@/lib/ingestion/shared";
+import {
+  BOARD_1001_SUPP_NOV2022,
+  BOARD_3021_REG_APR2024,
+  COURSE_ID,
+  HANDBOOK_3132,
+  SUBJECT_IDS,
+  TEST_CATALOG,
+  makePdf,
+} from "@/lib/ingestion/testing";
+
+const ADMIN: SyncCaller = { kind: "admin", userId: "34754892-497b-4c07-829e-147365cc2645" };
+const NOW = new Date("2026-12-05T12:00:00.000Z").getTime();
+const CATALOG_OVERRIDE = { catalog: TEST_CATALOG, courseId: COURSE_ID };
+
+function nssCandidate(fileName: string, code: string, branchCode: string | null = null): IngestionCandidate {
+  const folder = branchCode === "ME" ? "mechanical" : branchCode === "CT" ? "computer" : "general";
+  return {
+    source: "nss_pandalam",
+    sourceUrl: `https://nsspolytechnic.ac.in/pdf/questions/${folder}/${fileName}`,
+    indexUrl: "https://nsspolytechnic.ac.in/questions.php",
+    fileName,
+    sourceLabel: `${code} paper`,
+    hint: { subjectCode: code, branchCode, materialType: "question_paper" },
+  };
+}
+
+type StoredPaper = { id: string; source_url: string; file_hash: string; dedup_key: string; is_published: boolean };
+
+function createMockSupabase(initial: { mode?: "auto_publish" | "review"; enabled?: boolean; lastRunAgoMin?: number } = {}) {
+  const state = {
+    mode: initial.mode ?? ("auto_publish" as "auto_publish" | "review"),
+    enabled: initial.enabled ?? true,
+    runs: (
+      initial.lastRunAgoMin !== undefined
+        ? [{ status: "success", started_at: new Date(NOW - initial.lastRunAgoMin * 60_000).toISOString() }]
+        : []
+    ) as { status: string; started_at: string }[],
+    queue: new Map<string, { status: string; candidate: IngestionCandidate; file_hash?: string | null; dedup_key?: string | null }>(),
+    papers: [] as StoredPaper[],
+    uploads: new Map<string, Uint8Array>(),
+    removed: [] as string[],
+    commitError: null as { message: string; code?: string } | null,
+    commitLocked: false,
+    raceDuplicateHash: null as string | null,
+    emptyPlanFileName: false,
+    rpcCalls: [] as string[],
+  };
+
+  const client: IngestionSupabaseClient = {
+    auth: {
+      getUser: async () => ({
+        data: { user: ADMIN.kind === "admin" ? { id: ADMIN.userId } : null },
+      }),
+    },
+    from: () => {
+      throw new Error("catalogOverride should prevent from() calls in tests");
+    },
+    storage: {
+      from: (bucket: string) => ({
+        upload: async (path: string, body: Uint8Array) => {
+          const key = `${bucket}/${path}`;
+          if (state.uploads.has(key)) return { error: { message: "Duplicate object" } };
+          state.uploads.set(key, body);
+          return { error: null };
+        },
+        remove: async (paths: string[]) => {
+          for (const p of paths) {
+            state.uploads.delete(`${bucket}/${p}`);
+            state.removed.push(`${bucket}/${p}`);
+          }
+          return { error: null };
+        },
+      }),
+    },
+    rpc: async (fn: string, args: Record<string, unknown> = {}) => {
+      state.rpcCalls.push(fn);
+      if (fn === "resource_ingestion_status") {
+        return {
+          data: { enabled: state.enabled, mode: state.mode, cooldown_minutes: 60, runs: state.runs, caller_is_admin: true },
+          error: null,
+        };
+      }
+      if (fn === "check_duplicate_hash") {
+        const hash = String(args.p_hash);
+        const found = state.papers.some((p) => p.file_hash === hash) ? 1 : 0;
+        return { data: { own_matches: 0, other_matches: 0, published_matches: found }, error: null };
+      }
+      if (fn === "resource_ingestion_plan") {
+        const candidates = (args.p_candidates ?? []) as IngestionCandidate[];
+        const dryRun = Boolean(args.p_dry_run);
+        const limit = Number(args.p_limit ?? 4);
+        let known = 0;
+        for (const c of candidates) {
+          const existingPaper = state.papers.find((p) => p.source_url === c.sourceUrl);
+          if (existingPaper) {
+            known += 1;
+            if (!dryRun) state.queue.set(c.sourceUrl, { status: "published", candidate: c });
+            continue;
+          }
+          if (!dryRun && !state.queue.has(c.sourceUrl)) {
+            state.queue.set(c.sourceUrl, { status: "discovered", candidate: c });
+          }
+        }
+        const pending: IngestionCandidate[] = dryRun
+          ? candidates.filter((c) => !state.papers.some((p) => p.source_url === c.sourceUrl) && !state.queue.has(c.sourceUrl))
+          : [...state.queue.values()].filter((q) => q.status === "discovered").map((q) => q.candidate);
+        const sliced = pending.slice(0, limit).map((c) => ({
+          id: "00000000-0000-4000-8000-000000000001",
+          ingestion_source: c.source,
+          source_url: c.sourceUrl,
+          source_index_url: c.indexUrl,
+          source_label: c.sourceLabel,
+          file_name: state.emptyPlanFileName ? "" : c.fileName,
+          hint: c.hint,
+          expected_sha256: c.expectedSha256 ?? null,
+        }));
+        const remaining = dryRun
+          ? pending.length
+          : [...state.queue.values()].filter((q) => q.status === "discovered").length;
+        return {
+          data: {
+            status: "ok",
+            mode: state.mode,
+            already_known: known,
+            pending: sliced,
+            counts: { remaining },
+          },
+          error: null,
+        };
+      }
+      if (fn === "resource_ingestion_commit") {
+        if (state.commitError) return { data: null, error: state.commitError };
+        if (state.commitLocked) return { data: { status: "locked" }, error: null };
+        const items = (args.p_items ?? []) as CommitItem[];
+        let inserted = 0;
+        let duplicate = 0;
+        let quarantined = 0;
+        const results: Record<string, unknown>[] = [];
+        for (const item of items) {
+          const url = item.candidate.sourceUrl;
+          if (item.outcome === "quarantined" || item.outcome === "failed") {
+            quarantined += 1;
+            state.queue.set(url, { status: item.outcome, candidate: item.candidate, file_hash: item.fileHash });
+            results.push({ source_url: url, outcome: item.outcome, reason: item.reason });
+            continue;
+          }
+          if (item.outcome === "duplicate") {
+            duplicate += 1;
+            state.queue.set(url, { status: "duplicate", candidate: item.candidate });
+            results.push({ source_url: url, outcome: "duplicate" });
+            continue;
+          }
+          const res = item.resource as VerifiedResource;
+          const existing = state.papers.find(
+            (p) => p.file_hash === item.fileHash || p.dedup_key === res.dedupKey || p.source_url === url,
+          );
+          if (existing || item.fileHash === state.raceDuplicateHash) {
+            duplicate += 1;
+            state.queue.set(url, { status: "duplicate", candidate: item.candidate });
+            results.push({ source_url: url, outcome: "duplicate", resource_id: existing?.id ?? "race-id" });
+            continue;
+          }
+          inserted += 1;
+          const id = `paper-${state.papers.length + 1}`;
+          state.papers.push({
+            id,
+            source_url: url,
+            file_hash: item.fileHash!,
+            dedup_key: res.dedupKey,
+            is_published: true,
+          });
+          state.queue.set(url, {
+            status: state.mode === "review" ? "queued_review" : "published",
+            candidate: item.candidate,
+            file_hash: item.fileHash,
+            dedup_key: res.dedupKey,
+          });
+          results.push({
+            source_url: url,
+            outcome: state.mode === "review" ? "queued_review" : "published",
+            resource_id: state.mode === "review" ? undefined : id,
+            submission_id: state.mode === "review" ? item.storagePath?.split("/")[1]?.replace(".pdf", "") : undefined,
+          });
+        }
+        state.runs.unshift({ status: "success", started_at: new Date(NOW).toISOString() });
+        return {
+          data: {
+            status: quarantined > 0 ? "partial" : "success",
+            run_id: "run-1",
+            mode: state.mode,
+            inserted: state.mode === "review" ? 0 : inserted,
+            queued: state.mode === "review" ? inserted : 0,
+            duplicate,
+            quarantined,
+            remaining: [...state.queue.values()].filter((q) => q.status === "discovered").length,
+            results,
+          },
+          error: null,
+        };
+      }
+      throw new Error(`Unexpected RPC ${fn}`);
+    },
+  };
+
+  return { state, client };
+}
+
+describe("executeResourceIngestion", () => {
+  it("scope filter keeps common + target branches only", () => {
+    const scoped = inScopeSubjects(TEST_CATALOG, COURSE_ID);
+    assert.ok(scoped.some((s) => s.code === "1001" && s.branch_id === null));
+    assert.ok(scoped.some((s) => s.code === "3021"));
+  });
+
+  it("dry-run verifies real PDFs end to end without persisting anything", async () => {
+    const { state, client } = createMockSupabase();
+    const pdfs = new Map<string, Uint8Array>([
+      ["1001(2022-Nov).pdf", await makePdf(BOARD_1001_SUPP_NOV2022)],
+      ["3021.pdf", await makePdf(BOARD_3021_REG_APR2024)],
+      ["old.pdf", await makePdf(BOARD_1001_SUPP_NOV2022.replace("Revision 2021", "Revision 2015"))],
+    ]);
+    const candidates = [
+      nssCandidate("1001(2022-Nov).pdf", "1001"),
+      nssCandidate("3021.pdf", "3021", "ME"),
+      nssCandidate("old.pdf", "1001"),
+    ];
+    const result = await executeResourceIngestion({
+      supabase: client,
+      caller: ADMIN,
+      dryRun: true,
+      fixtureCandidates: candidates,
+      pdfLoader: async (c) => pdfs.get(c.fileName)!,
+      catalogOverride: CATALOG_OVERRIDE,
+      now: () => NOW,
+    });
+    assert.equal(result.httpStatus, 200);
+    assert.equal(result.body.status, "dry_run");
+    assert.deepEqual(result.body.summary, {
+      wouldPublish: 2,
+      wouldDuplicate: 0,
+      wouldQuarantine: 1,
+      wouldFail: 0,
+    });
+    assert.equal(state.uploads.size, 0);
+    assert.equal(state.papers.length, 0);
+    assert.equal(state.queue.size, 0);
+    assert.ok(!state.rpcCalls.includes("resource_ingestion_commit"));
+  });
+
+  it("publishes verified PDFs, then a second identical run inserts ZERO duplicates", async () => {
+    const { state, client } = createMockSupabase();
+    const pdfs = new Map<string, Uint8Array>([
+      ["1001(2022-Nov).pdf", await makePdf(BOARD_1001_SUPP_NOV2022)],
+      ["3021.pdf", await makePdf(BOARD_3021_REG_APR2024)],
+    ]);
+    const candidates = [nssCandidate("1001(2022-Nov).pdf", "1001"), nssCandidate("3021.pdf", "3021", "ME")];
+    let revalidated = 0;
+    const runOnce = () =>
+      executeResourceIngestion({
+        supabase: client,
+        caller: ADMIN,
+        force: true,
+        fixtureCandidates: candidates,
+        pdfLoader: async (c) => pdfs.get(c.fileName)!,
+        catalogOverride: CATALOG_OVERRIDE,
+        revalidate: () => {
+          revalidated += 1;
+        },
+        now: () => NOW,
+      });
+
+    const first = await runOnce();
+    assert.equal(first.httpStatus, 200);
+    assert.equal(first.body.inserted, 2);
+    assert.equal(first.body.duplicate, 0);
+    assert.equal(state.papers.length, 2);
+    assert.equal(state.uploads.size, 2);
+    assert.equal(revalidated, 1);
+    for (const key of state.uploads.keys()) {
+      assert.match(key, /^materials\/2026\/[0-9a-f-]{36}\.pdf$/);
+    }
+
+    const second = await runOnce();
+    assert.equal(second.body.inserted, 0);
+    assert.equal(second.body.remaining, 0);
+    assert.equal(state.papers.length, 2, "re-running must not create duplicate catalog rows");
+    assert.equal(state.uploads.size, 2, "re-running must not upload already-known URLs");
+    assert.equal(revalidated, 1, "no revalidation needed when nothing new was inserted");
+  });
+
+  it("deduplicates within a batch by both SHA-256 and normalised metadata across sources", async () => {
+    const { state, client } = createMockSupabase();
+    const sameBytes = await makePdf(BOARD_1001_SUPP_NOV2022);
+    const rewrappedSameMetadata = await makePdf([BOARD_1001_SUPP_NOV2022, "Extra blank page"]);
+    const wptcCopy: IngestionCandidate = {
+      source: "wptc_kayamkulam",
+      sourceUrl: "https://wptckylm.org/QP/Nov2022/TED(21)1001.pdf",
+      indexUrl: "https://wptckylm.org/PrintQues.php?ex=Nov2022",
+      fileName: "TED(21)1001.pdf",
+      sourceLabel: "1001",
+      hint: { subjectCode: "1001", materialType: "question_paper" },
+    };
+    const pdfs = new Map<string, Uint8Array>([
+      ["1001(2022-Nov).pdf", sameBytes],
+      ["TED(21)1001.pdf", sameBytes],
+      ["1001-rewrapped.pdf", rewrappedSameMetadata],
+    ]);
+    const result = await executeResourceIngestion({
+      supabase: client,
+      caller: ADMIN,
+      force: true,
+      fixtureCandidates: [nssCandidate("1001(2022-Nov).pdf", "1001"), wptcCopy, nssCandidate("1001-rewrapped.pdf", "1001")],
+      pdfLoader: async (c) => pdfs.get(c.fileName)!,
+      catalogOverride: CATALOG_OVERRIDE,
+      now: () => NOW,
+    });
+    assert.equal(result.body.inserted, 1);
+    assert.equal(result.body.duplicate, 2);
+    assert.equal(state.uploads.size, 1, "duplicates must be caught BEFORE uploading to storage");
+    assert.equal(state.papers[0].dedup_key, `paper|${SUBJECT_IDS["1001"]}|2022|november|supplementary|standard`);
+  });
+
+  it("catches existing-library hashes via check_duplicate_hash without uploading", async () => {
+    const { state, client } = createMockSupabase();
+    const bytes = await makePdf(BOARD_1001_SUPP_NOV2022);
+    const { createHash } = await import("node:crypto");
+    state.papers.push({
+      id: "manual-1",
+      source_url: "manual-upload",
+      file_hash: createHash("sha256").update(bytes).digest("hex"),
+      dedup_key: "manual-key",
+      is_published: false,
+    });
+    const result = await executeResourceIngestion({
+      supabase: client,
+      caller: ADMIN,
+      force: true,
+      fixtureCandidates: [nssCandidate("1001(2022-Nov).pdf", "1001")],
+      pdfLoader: async () => bytes,
+      catalogOverride: CATALOG_OVERRIDE,
+      now: () => NOW,
+    });
+    assert.equal(result.body.inserted, 0);
+    assert.equal(result.body.duplicate, 1);
+    assert.equal(state.uploads.size, 0);
+    assert.equal(state.papers[0].is_published, false, "existing moderation state must stay untouched");
+  });
+
+  it("uploads to submissions/<adminUid>/<uuid>.pdf in review mode", async () => {
+    const { state, client } = createMockSupabase({ mode: "review" });
+    const bytes = await makePdf(HANDBOOK_3132);
+    const candidate: IngestionCandidate = {
+      source: "polypmna_notes",
+      sourceUrl: "https://raw.githubusercontent.com/nandurpm/poly-pmna-pdf-files/0123456789abcdef0123456789abcdef01234567/notes/2021/3132/v1/3132.pdf",
+      indexUrl: "https://api.github.com/repos/nandurpm/poly-pmna-pdf-files/contents/manifests/notes-2021.json?ref=main",
+      fileName: "3132-rev2021-notes.pdf",
+      sourceLabel: "Programming in C",
+      hint: { subjectCode: "3132", materialType: "study_notes" },
+    };
+    const result = await executeResourceIngestion({
+      supabase: client,
+      caller: ADMIN,
+      force: true,
+      fixtureCandidates: [candidate],
+      pdfLoader: async () => bytes,
+      catalogOverride: CATALOG_OVERRIDE,
+      now: () => NOW,
+    });
+    assert.equal(result.body.queued, 1);
+    assert.equal(result.body.inserted, 0);
+    const [key] = [...state.uploads.keys()];
+    assert.match(key, /^submissions\/34754892-497b-4c07-829e-147365cc2645\/[0-9a-f-]{36}\.pdf$/);
+    const item = (result.body.items as { outcome: string; resourceId?: string }[])[0];
+    assert.equal(item.outcome, "queued_review");
+    assert.ok(item.resourceId);
+  });
+
+  it("rolls back every staged upload if the commit RPC fails", async () => {
+    const { state, client } = createMockSupabase();
+    state.commitError = { message: "subject_mismatch" };
+    const result = await executeResourceIngestion({
+      supabase: client,
+      caller: ADMIN,
+      force: true,
+      fixtureCandidates: [nssCandidate("1001(2022-Nov).pdf", "1001")],
+      pdfLoader: async () => makePdf(BOARD_1001_SUPP_NOV2022),
+      catalogOverride: CATALOG_OVERRIDE,
+      now: () => NOW,
+    });
+    assert.equal(result.httpStatus, 500);
+    assert.equal(result.body.error, "commit_failed");
+    assert.equal(result.body.rolledBackUploads, 1);
+    assert.equal(state.uploads.size, 0, "no orphan storage objects may remain");
+    assert.equal(state.removed.length, 1);
+  });
+
+  it("rolls back staged uploads if commit loses the advisory lock", async () => {
+    const { state, client } = createMockSupabase();
+    state.commitLocked = true;
+    const result = await executeResourceIngestion({
+      supabase: client,
+      caller: ADMIN,
+      force: true,
+      fixtureCandidates: [nssCandidate("1001(2022-Nov).pdf", "1001")],
+      pdfLoader: async () => makePdf(BOARD_1001_SUPP_NOV2022),
+      catalogOverride: CATALOG_OVERRIDE,
+      now: () => NOW,
+    });
+    assert.equal(result.httpStatus, 409);
+    assert.equal(result.body.status, "locked");
+    assert.equal(state.uploads.size, 0);
+  });
+
+  it("cleans up orphan uploads when SQL detects a concurrent duplicate during commit", async () => {
+    const { state, client } = createMockSupabase();
+    const bytes = await makePdf(BOARD_1001_SUPP_NOV2022);
+    const { createHash } = await import("node:crypto");
+    state.raceDuplicateHash = createHash("sha256").update(bytes).digest("hex");
+    const result = await executeResourceIngestion({
+      supabase: client,
+      caller: ADMIN,
+      force: true,
+      fixtureCandidates: [nssCandidate("1001(2022-Nov).pdf", "1001")],
+      pdfLoader: async () => bytes,
+      catalogOverride: CATALOG_OVERRIDE,
+      now: () => NOW,
+    });
+    assert.equal(result.body.duplicate, 1);
+    assert.equal(result.body.cleanedUpUploads, 1);
+    assert.equal(state.uploads.size, 0);
+  });
+
+  it("honours kill-switch and cooldown before downloading any PDF", async () => {
+    let loads = 0;
+    const pdfLoader = async () => {
+      loads += 1;
+      return makePdf(BOARD_1001_SUPP_NOV2022);
+    };
+    const disabled = createMockSupabase({ enabled: false });
+    const d = await executeResourceIngestion({
+      supabase: disabled.client,
+      caller: { kind: "cron", secret: "x" },
+      fixtureCandidates: [nssCandidate("1001(2022-Nov).pdf", "1001")],
+      pdfLoader,
+      catalogOverride: CATALOG_OVERRIDE,
+      now: () => NOW,
+    });
+    assert.equal(d.body.status, "disabled");
+
+    const cooling = createMockSupabase({ lastRunAgoMin: 10 });
+    const c = await executeResourceIngestion({
+      supabase: cooling.client,
+      caller: { kind: "cron", secret: "x" },
+      fixtureCandidates: [nssCandidate("1001(2022-Nov).pdf", "1001")],
+      pdfLoader,
+      catalogOverride: CATALOG_OVERRIDE,
+      now: () => NOW,
+    });
+    assert.equal(c.body.status, "cooldown");
+    assert.equal(c.body.retryAfterSeconds, 50 * 60);
+    assert.equal(loads, 0);
+  });
+
+  it("defers remaining items when the time budget is exhausted", async () => {
+    const { state, client } = createMockSupabase();
+    let clock = NOW;
+    const pdfs = new Map([
+      ["1001(2022-Nov).pdf", await makePdf(BOARD_1001_SUPP_NOV2022)],
+      ["3021.pdf", await makePdf(BOARD_3021_REG_APR2024)],
+    ]);
+    const result = await executeResourceIngestion({
+      supabase: client,
+      caller: ADMIN,
+      force: true,
+      timeBudgetMs: 10_000,
+      fixtureCandidates: [nssCandidate("1001(2022-Nov).pdf", "1001"), nssCandidate("3021.pdf", "3021", "ME")],
+      pdfLoader: async (c) => {
+        clock += 12_000;
+        return pdfs.get(c.fileName)!;
+      },
+      catalogOverride: CATALOG_OVERRIDE,
+      now: () => clock,
+    });
+    assert.equal(result.body.deferredByBudget, 1);
+    assert.equal(result.body.remaining, 1, "deferred item must remain discovered for the next run");
+    assert.equal(state.papers.length, 1);
+  });
+
+  it("recovers from empty file_name in plan rows without client validation drops", async () => {
+    const { state, client } = createMockSupabase();
+    state.emptyPlanFileName = true;
+    const result = await executeResourceIngestion({
+      supabase: client,
+      caller: ADMIN,
+      force: true,
+      fixtureCandidates: [nssCandidate("1001(2022-Nov).pdf", "1001")],
+      pdfLoader: async () => makePdf(BOARD_1001_SUPP_NOV2022),
+      catalogOverride: CATALOG_OVERRIDE,
+      now: () => NOW,
+    });
+    assert.equal(result.body.clientValidationFailures, 0);
+    assert.equal(result.body.inserted, 1);
+  });
+
+  it("quarantines manifest hash mismatches and non-PDF bodies without uploading", async () => {
+    const { state, client } = createMockSupabase();
+    const bytes = await makePdf(HANDBOOK_3132);
+    const pinned: IngestionCandidate = {
+      source: "polypmna_notes",
+      sourceUrl: "https://raw.githubusercontent.com/nandurpm/poly-pmna-pdf-files/0123456789abcdef0123456789abcdef01234567/notes/2021/3132/v1/3132.pdf",
+      indexUrl: "https://api.github.com/repos/nandurpm/poly-pmna-pdf-files/contents/manifests/notes-2021.json?ref=main",
+      fileName: "3132.pdf",
+      sourceLabel: "3132",
+      hint: { subjectCode: "3132" },
+      expectedSha256: "0".repeat(64),
+    };
+    const result = await executeResourceIngestion({
+      supabase: client,
+      caller: ADMIN,
+      force: true,
+      fixtureCandidates: [pinned, nssCandidate("html.pdf", "1001")],
+      pdfLoader: async (c) =>
+        c.fileName === "html.pdf" ? new TextEncoder().encode("<html>Not Found</html>") : bytes,
+      catalogOverride: CATALOG_OVERRIDE,
+      now: () => NOW,
+    });
+    assert.equal(result.body.quarantined, 2);
+    assert.equal(state.uploads.size, 0);
+  });
+});

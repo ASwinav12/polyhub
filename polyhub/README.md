@@ -35,7 +35,8 @@ behaves as a signed-out visitor. Open the preview URL in its own tab to sign in.
 
 Migrations `0001`–`0009` cover the schema, guard triggers, RLS, storage buckets and policies,
 the SECURITY DEFINER RPCs and the Kerala polytechnic REV2021 seed data; later migrations harden
-production policies and add the live SBTE Kerala notification sync (`0013`).
+production policies, add the live SBTE Kerala notification sync (`0013`) and add verified Revision
+2021 educational resource ingestion (`20261205000200`, `20261205000210`).
 
 ## Live SBTE Kerala notifications
 
@@ -49,6 +50,22 @@ for setup, `app_settings` flags, Vercel/GitHub Actions scheduling and troublesho
 npm run db:migrate
 npm run db:set-sync-secret -- --generate   # copy CRON_SECRET into .env.local and hosting env
 npm run test:sbte                          # unit tests for the scraper and sync orchestration
+```
+
+## Automated Rev 2021 resource ingestion
+
+`GET`/`POST /api/ingestion/run`, **Admin Console → Ingestion** and `npm run ingestion` discover,
+validate, deduplicate and publish Revision 2021 question papers and study notes from verified
+college sources (NSS Polytechnic Pandalam, WPTC Kayamkulam, POLY PMNA). Live runs use a real
+admin session (Storage RLS) — `CRON_SECRET` may only run read-only dry-runs. See
+[`docs/RESOURCE_INGESTION.md`](docs/RESOURCE_INGESTION.md) for sources, settings, dry-run and
+idempotent test-run steps before going live.
+
+```bash
+npm run test:ingestion                                     # 49 offline tests (pdf-lib + mocked Supabase)
+npm run ingestion -- --dry-run --source=nss_pandalam --limit=4
+POLYHUB_ADMIN_EMAIL=... POLYHUB_ADMIN_PASSWORD=... npm run ingestion -- --limit=2 --force
+npm run ingestion -- --check --query="Strength of Materials"
 ```
 
 ## QA
