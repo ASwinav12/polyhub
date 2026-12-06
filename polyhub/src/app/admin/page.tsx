@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { AdminConsole, isAdminTab } from "@/components/admin/admin-console";
+import { AdminConsole } from "@/components/admin/admin-console";
+import { isAdminTab } from "@/lib/admin-tabs";
 import { getCurrentProfile } from "@/lib/auth";
 import { getAdminOverview, getCatalog } from "@/lib/queries";
 import { createServerSupabase } from "@/lib/supabase/server";

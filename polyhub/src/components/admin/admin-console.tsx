@@ -21,6 +21,7 @@ import {
   Trash2,
   Users,
   Video,
+  type LucideIcon,
 } from "lucide-react";
 import { AdminIngestionPanel } from "@/components/admin/ingestion-panel";
 import { SubmissionReview } from "@/components/admin/submission-review";
@@ -40,30 +41,29 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
+import { ADMIN_TAB_IDS, type AdminTab } from "@/lib/admin-tabs";
 import { MATERIAL_TYPE_LABELS, SUBMISSION_STATUS_LABELS } from "@/lib/constants";
 import type { AdminOverview } from "@/lib/queries";
 import type { AppRole, Catalog, ImportantQuestion, Material, Paper, Submission } from "@/lib/types";
 import { cn, formatBytes, formatDate, formatDateTime } from "@/lib/utils";
 
-const TABS = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "verification", label: "Verification", icon: FileCheck2 },
-  { id: "content", label: "Content", icon: BookOpen },
-  { id: "videos", label: "Videos", icon: Video },
-  { id: "notifications", label: "Notifications", icon: Bell },
-  { id: "ingestion", label: "Ingestion", icon: FolderSync },
-  { id: "reports", label: "Reports", icon: Flag },
-  { id: "community", label: "Community", icon: MessageSquare },
-  { id: "users", label: "Users", icon: Users },
-  { id: "subjects", label: "Subjects", icon: Activity },
-  { id: "logs", label: "Activity log", icon: History },
-] as const;
+const TAB_META: Record<AdminTab, { label: string; icon: LucideIcon }> = {
+  overview: { label: "Overview", icon: LayoutDashboard },
+  verification: { label: "Verification", icon: FileCheck2 },
+  content: { label: "Content", icon: BookOpen },
+  videos: { label: "Videos", icon: Video },
+  notifications: { label: "Notifications", icon: Bell },
+  ingestion: { label: "Ingestion", icon: FolderSync },
+  reports: { label: "Reports", icon: Flag },
+  community: { label: "Community", icon: MessageSquare },
+  users: { label: "Users", icon: Users },
+  subjects: { label: "Subjects", icon: Activity },
+  logs: { label: "Activity log", icon: History },
+};
 
-export type AdminTab = (typeof TABS)[number]["id"];
+const TABS = ADMIN_TAB_IDS.map((id) => ({ id, ...TAB_META[id] }));
 
-export function isAdminTab(value: string | undefined): value is AdminTab {
-  return TABS.some((item) => item.id === value);
-}
+export type { AdminTab } from "@/lib/admin-tabs";
 
 export function AdminConsole({
   overview,
