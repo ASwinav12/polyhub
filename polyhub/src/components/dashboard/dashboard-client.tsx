@@ -35,6 +35,7 @@ import { createEmailFlowClient } from "@/lib/supabase/email-flow";
 import type { DashboardData } from "@/lib/queries";
 import { SUBMISSION_STATUS_LABELS, ROLE_LABELS } from "@/lib/constants";
 import type { Catalog, Profile } from "@/lib/types";
+import { describeAuthError } from "@/lib/auth-errors";
 import { cn, friendlyError, formatDate, formatDateTime } from "@/lib/utils";
 import { profileSchema } from "@/lib/validations";
 
@@ -205,7 +206,7 @@ export function DashboardClient({
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     setSaving(false);
     if (error) {
-      toast({ title: "Could not change the password", description: friendlyError(error), variant: "error" });
+      toast({ title: "Could not change the password", description: describeAuthError(error, "password_update").message, variant: "error" });
       return;
     }
     setNewPassword("");
@@ -234,9 +235,7 @@ export function DashboardClient({
       : { error: new Error("Your session has expired. Please sign in again.") };
     setSaving(false);
     if (error) {
-      const description = /rate limit|too many/i.test(error.message)
-        ? "Too many emails have been sent recently. Please wait and try again."
-        : "Check the address and try again. If it is already in use, choose another one.";
+      const description = describeAuthError(error, "email_change").message;
       toast({ title: "Could not start the email change", description, variant: "error" });
       return;
     }

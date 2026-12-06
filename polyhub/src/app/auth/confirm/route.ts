@@ -9,6 +9,7 @@ const OTP_TYPES: EmailOtpType[] = ["signup", "invite", "magiclink", "recovery", 
 /** Where a link lands when the e-mail template does not carry a `next` parameter. */
 const DEFAULT_NEXT: Partial<Record<EmailOtpType, string>> = {
   recovery: "/reset-password",
+  invite: "/set-password",
   email_change: "/dashboard?tab=settings",
 };
 
@@ -59,7 +60,9 @@ export async function GET(request: NextRequest) {
   const next =
     otpType === "recovery"
       ? "/reset-password"
-      : safeNextPath(searchParams.get("next"), (otpType && DEFAULT_NEXT[otpType]) || "/dashboard");
+      : otpType === "invite"
+        ? safeNextPath(searchParams.get("next"), "/set-password")
+        : safeNextPath(searchParams.get("next"), (otpType && DEFAULT_NEXT[otpType]) || "/dashboard");
 
   if (code) {
     if (!AUTH_CODE.test(code)) return redirect("/login", { message: INVALID_CODE });

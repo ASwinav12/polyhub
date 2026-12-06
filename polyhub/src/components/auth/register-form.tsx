@@ -6,6 +6,7 @@ import { Mail, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Alert, Spinner } from "@/components/ui/feedback";
 import { Field, Input, Select } from "@/components/ui/form";
+import { describeAuthError } from "@/lib/auth-errors";
 import { createClient } from "@/lib/supabase/client";
 import { createEmailFlowClient } from "@/lib/supabase/email-flow";
 import type { Catalog } from "@/lib/types";
@@ -89,13 +90,7 @@ export function RegisterForm({
     setBusy(false);
 
     if (signUpError) {
-      const message = signUpError.message.toLowerCase();
-      if (message.includes("username_taken")) setError("That username is already taken.");
-      else if (message.includes("invalid_username"))
-        setError("Choose a username with 3-24 lowercase letters, numbers or underscores.");
-      else if (message.includes("already")) setError("An account with this email already exists. Try signing in.");
-      else if (message.includes("password")) setError("Choose a stronger password (at least 8 characters).");
-      else setError("Could not create the account. Please check your details and try again.");
+      setError(describeAuthError(signUpError, "signup").message);
       return;
     }
 
@@ -105,8 +100,8 @@ export function RegisterForm({
       // session to the app's own client.
       const { error: sessionError } = await createClient().auth.setSession(data.session);
       if (!sessionError) {
-        // Navigate only, for the same reason as in LoginForm.
-        router.push(next);
+        router.replace(next);
+        router.refresh();
         return;
       }
     }
@@ -126,7 +121,7 @@ export function RegisterForm({
     });
     setBusy(false);
     if (resendError) {
-      setError("Could not send the confirmation email right now. Please try again later.");
+      setError(describeAuthError(resendError, "resend").message);
       return;
     }
     setInfo("A new confirmation link is on its way. Check your inbox, then sign in.");
