@@ -41,7 +41,7 @@ export default async function DoubtsPage({
     (subject) =>
       subject.course_id === courseId &&
       (!params.semester || subject.semester_id === params.semester) &&
-      (!params.branch || subject.branch_id === params.branch || subject.branch_id === null),
+      (!params.branch || subject.branch_id === params.branch || (subject.branch_id === null && (!subject.applicable_branch_ids || subject.applicable_branch_ids.includes(params.branch)))),
   );
 
   return (

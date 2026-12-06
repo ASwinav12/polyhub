@@ -22,6 +22,7 @@ import type { SyncCaller } from "@/lib/sbte/sync";
 import { INGESTION_SOURCES, isIngestionSourceId, MAX_BATCH_LIMIT, type IngestionSourceId } from "@/lib/ingestion/config";
 import { executeResourceIngestion, type IngestionSupabaseClient } from "@/lib/ingestion/pipeline";
 import type { ProcessedItemResult } from "@/lib/ingestion/shared";
+import { REVISION_SCHEMES, parseRevisionScheme, type RevisionScheme } from "@/lib/revisions";
 
 const root = new URL("../../", import.meta.url).pathname;
 
@@ -51,13 +52,14 @@ type CliOptions = {
   check: boolean;
   json: boolean;
   source: IngestionSourceId | null;
+  revision: RevisionScheme | null;
   limit?: number;
   batches: number;
   query?: string;
 };
 
 function parseArgs(argv: string[]): CliOptions {
-  const opts: CliOptions = { dryRun: false, force: false, check: false, json: false, source: null, batches: 1 };
+  const opts: CliOptions = { dryRun: false, force: false, check: false, json: false, source: null, revision: null, batches: 1 };
   for (const arg of argv) {
     if (arg === "--dry-run") opts.dryRun = true;
     else if (arg === "--force") opts.force = true;
@@ -70,6 +72,7 @@ Usage: tsx scripts/ingestion/run.mts [flags]
 
   --dry-run            Discover, download, extract, verify & dedup without writing anything
   --source=<id>        ${Object.keys(INGESTION_SOURCES).join(" | ")} (default: all)
+  --revision=<scheme>  ${REVISION_SCHEMES.join(" | ")} (default: all verified revisions)
   --limit=<1-${MAX_BATCH_LIMIT}>         PDFs per batch (default: app_settings ingestion.batch_size, 4)
   --batches=<1-50>     Consecutive live batches to run until the queue is empty (default: 1)
   --force              Bypass cooldown and retry quarantined/failed items (admin only)
@@ -82,6 +85,10 @@ Usage: tsx scripts/ingestion/run.mts [flags]
       const value = arg.slice("--source=".length);
       if (!isIngestionSourceId(value)) throw new Error(`Unknown --source "${value}".`);
       opts.source = value;
+    } else if (arg.startsWith("--revision=")) {
+      const value = parseRevisionScheme(arg.slice("--revision=".length));
+      if (!value) throw new Error(`Unknown --revision (expected ${REVISION_SCHEMES.join(" | ")}).`);
+      opts.revision = value;
     } else if (arg.startsWith("--limit=")) {
       const n = Number(arg.slice("--limit=".length));
       if (!Number.isInteger(n) || n < 1 || n > MAX_BATCH_LIMIT) throw new Error(`--limit must be 1..${MAX_BATCH_LIMIT}`);
@@ -163,7 +170,7 @@ async function main() {
   for (let batch = 1; batch <= totalBatches; batch += 1) {
     if (!opts.json) {
       console.error(
-        `\n[batch ${batch}/${totalBatches}] ${opts.dryRun ? "DRY RUN (no writes)" : "LIVE"} · source=${opts.source ?? "all"} · limit=${opts.limit ?? "default"} · mode=${(statusData as { mode?: string }).mode}`,
+        `\n[batch ${batch}/${totalBatches}] ${opts.dryRun ? "DRY RUN (no writes)" : "LIVE"} · source=${opts.source ?? "all"} · revision=${opts.revision ?? "all"} · limit=${opts.limit ?? "default"} · mode=${(statusData as { mode?: string }).mode}`,
       );
     }
     const result = await executeResourceIngestion({
@@ -171,6 +178,7 @@ async function main() {
       caller,
       dryRun: opts.dryRun,
       source: opts.source,
+      revision: opts.revision,
       limit: opts.limit,
       force: opts.force,
       triggerSource: caller.kind === "admin" ? (opts.force ? "admin" : "cli") : "cron",
@@ -221,6 +229,13 @@ function printRun(body: Record<string, unknown>) {
     for (const [k, v] of Object.entries(body.summary as Record<string, unknown>)) summary.push(`${k}=${String(v)}`);
   }
   console.error(summary.join("  "));
+  if (body.byRevision && typeof body.byRevision === "object") {
+    for (const [rev, r] of Object.entries(body.byRevision as Record<string, Record<string, number>>)) {
+      if (r.discovered > 0) console.error(`  rev ${rev}: discovered=${r.discovered} publish=${r.publish} duplicate=${r.duplicate} quarantined=${r.quarantined} failed=${r.failed}`);
+    }
+  }
+  if (body.skippedNoOfficialSyllabus) console.error(`  skipped without official SITTTR syllabus for that revision: ${String(body.skippedNoOfficialSyllabus)}`);
+  if (body.skippedCrossRevisionEntries) console.error(`  skipped cross-revision manifest entries: ${String(body.skippedCrossRevisionEntries)}`);
   if (body.message) console.error(`message: ${String(body.message)}`);
   const sources = (body.sources ?? []) as { source: string; status: string; candidates: number; errorMessage?: string }[];
   for (const s of sources) {

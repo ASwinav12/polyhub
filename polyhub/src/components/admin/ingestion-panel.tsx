@@ -18,6 +18,7 @@ import {
   type IngestionRunRecord,
   type ProcessedItemResult,
 } from "@/lib/ingestion/shared";
+import { REVISION_SCHEMES, REVISION_SCHEME_META, revisionTitle, type RevisionScheme } from "@/lib/revisions";
 import { createClient } from "@/lib/supabase/client";
 import type { AppRole } from "@/lib/types";
 import { formatBytes, formatDateTime, friendlyError, timeAgo } from "@/lib/utils";
@@ -50,6 +51,18 @@ type StatusPayload = {
     failed?: number;
     retryable?: number;
   };
+  by_revision?: Record<
+    string,
+    {
+      subjects?: number;
+      library_published?: number;
+      queue_total?: number;
+      published?: number;
+      pending?: number;
+      duplicate?: number;
+      quarantined?: number;
+    }
+  >;
   excluded_total: number;
   runs: IngestionRunRecord[];
   quarantined: QuarantinedRow[];
@@ -106,6 +119,7 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
   const [migrationMissing, setMigrationMissing] = useState(false);
   const [busy, setBusy] = useState<"preview" | "run" | "settings" | "item" | null>(null);
   const [source, setSource] = useState<IngestionSourceId | "all">("all");
+  const [revision, setRevision] = useState<RevisionScheme | "all">("all");
   const [limit, setLimit] = useState(4);
   const [lastResult, setLastResult] = useState<RunResponse | null>(null);
 
@@ -147,7 +161,7 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
   async function callRun(dryRun: boolean) {
     if (!dryRun && status?.mode === "auto_publish") {
       const ok = window.confirm(
-        `Run a live batch of up to ${limit} verified PDFs? Documents that pass Revision 2021 content checks will be published immediately. Run a dry run first if unsure.`,
+        `Run a live batch of up to ${limit} verified PDFs${revision === "all" ? "" : ` for ${revisionTitle(revision)}`}? Documents that pass revision-scheme, course-code and title checks will be published immediately. Run a dry run first if unsure.`,
       );
       if (!ok) return;
     }
@@ -161,6 +175,7 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
           dryRun,
           force: true,
           source: source === "all" ? null : source,
+          revision: revision === "all" ? null : revision,
           limit,
         }),
       });
@@ -263,7 +278,7 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
               </Badge>
             </div>
             <p className="mt-1 max-w-3xl text-xs text-muted">
-              Discovers Revision 2021 papers and notes from verified college archives, validates %PDF bytes and size,
+              Discovers official SITTTR syllabi, model question papers & lab manuals (2015, 2021, 2026) and POLY PMNA notes (2021, 2026), validates %PDF bytes and size,
               extracts text, checks course code + title + scheme, and deduplicates by SHA-256 and normalised metadata.
               Deleted or rejected items are excluded permanently unless re-allowed below.
             </p>
@@ -286,7 +301,50 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
           ))}
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-3">
+        {status?.by_revision && (
+          <div className="grid gap-2 sm:grid-cols-5">
+            {REVISION_SCHEMES.map((rev) => {
+              const r = status.by_revision?.[rev];
+              const meta = REVISION_SCHEME_META[rev];
+              return (
+                <button
+                  key={rev}
+                  type="button"
+                  onClick={() => setRevision((cur) => (cur === rev ? "all" : rev))}
+                  className={`rounded-xl border p-2.5 text-left transition-colors ${
+                    revision === rev ? "border-brand/50 bg-brand/10" : "border-line bg-surface-2 hover:border-brand/30"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-semibold text-ink">{meta.shortLabel}</span>
+                    <Badge variant={meta.availability === "no_diploma_scheme" ? "warning" : "neutral"} className="px-1.5 text-[10px]">
+                      {r?.subjects ?? 0} subj
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted">
+                    {r?.library_published ?? 0} live · {r?.pending ?? 0} pending · {r?.quarantined ?? 0} quarantined
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label="Revision scheme" htmlFor="ing-revision">
+            <Select
+              id="ing-revision"
+              value={revision}
+              onChange={(e) => setRevision(e.target.value as RevisionScheme | "all")}
+            >
+              <option value="all">All mirrored revisions</option>
+              {REVISION_SCHEMES.filter((r) => r !== "2022").map((rev) => (
+                <option key={rev} value={rev}>
+                  {REVISION_SCHEME_META[rev].label}
+                </option>
+              ))}
+            </Select>
+          </Field>
           <Field label="Source" htmlFor="ing-source">
             <Select
               id="ing-source"
@@ -327,8 +385,8 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
           </div>
         </div>
         <p className="text-xs text-muted">
-          Batches stop before the 46s time budget and resume where they left off. WPTC Kayamkulam is fetched at its
-          declared 10s crawl delay; POLY PMNA PDFs are pinned to an immutable Git commit SHA.
+          Batches stop before the 46s time budget and resume where they left off. SITTTR & POLY PMNA manifests and PDFs are pinned to
+          immutable Git commit SHAs and SHA-256 verified before storage. Select one revision at a time for fastest batches.
         </p>
 
         {error && <Alert variant="error">{error}</Alert>}

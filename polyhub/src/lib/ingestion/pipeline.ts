@@ -3,12 +3,16 @@ import { normalizeText } from "@/lib/analysis/classify";
 import { extractPdfText } from "@/lib/analysis/extract-text";
 import {
   DEFAULT_BATCH_LIMIT,
+  INGESTION_PLAN_CHUNK_SIZE,
   INGESTION_SOURCES,
   INGESTION_TIME_BUDGET_MS,
   MAX_BATCH_LIMIT,
   MAX_INGESTION_HTML_BYTES,
   MAX_INGESTION_MANIFEST_BYTES,
-  POLY_PMNA_COMMITS_URL,
+  polyPmnaCommitsUrl,
+  polyPmnaContentsUrl,
+  polyPmnaNotesManifestPath,
+  polyPmnaSitttrManifestPath,
   type IngestionSourceId,
 } from "@/lib/ingestion/config";
 import { IngestionFetchError, PoliteFetcher, hasPdfMagic, sha256Hex } from "@/lib/ingestion/fetch";
@@ -16,21 +20,31 @@ import type { SyncCaller } from "@/lib/sbte/sync";
 import {
   IngestionSourceError,
   parseNssQuestions,
-  parsePolyPmnaManifest,
+  parsePolyPmnaNotesManifest,
+  parseSitttrManifest,
   parseWptcIndex,
   parseWptcSubpage,
   resolvePolyPmnaManifestCommit,
+  type SitttrSchemeDocument,
 } from "@/lib/ingestion/sources";
 import {
+  candidateRevision,
   commitItemSchema,
   type CommitItem,
   type IngestionCandidate,
   type IngestionMode,
   type ProcessedItemResult,
 } from "@/lib/ingestion/shared";
+import {
+  DEFAULT_REVISION,
+  MIRRORED_DIPLOMA_REVISIONS,
+  NOTES_REVISIONS,
+  REVISION_SCHEMES,
+  type RevisionScheme,
+} from "@/lib/revisions";
 import { verifyCandidateDocument } from "@/lib/ingestion/verify";
 
-export const INGESTION_PARSER_VERSION = "2026-12-05.1";
+export const INGESTION_PARSER_VERSION = "2026-12-06.4";
 export const TARGET_BRANCH_CODES = new Set(["CT", "ME", "EE", "EC", "CE"]);
 
 export interface IngestionSupabaseClient {
@@ -68,6 +82,9 @@ export type SourceStat = {
   skippedOffDomain?: number;
   skippedWrongRevision?: number;
   skippedOutOfScope?: number;
+  skippedNoOfficialSyllabus?: number;
+  byRevision?: Partial<Record<RevisionScheme, number>>;
+  schemeDocuments?: SitttrSchemeDocument[];
   errorCode?: string;
   errorMessage?: string;
 };
@@ -75,6 +92,8 @@ export type SourceStat = {
 type PlanRow = {
   id: string | null;
   ingestion_source: IngestionSourceId;
+  revision?: RevisionScheme | null;
+  official_source_url?: string | null;
   source_url: string;
   source_index_url: string | null;
   source_label: string | null;
@@ -148,7 +167,7 @@ export async function loadIngestionCatalog(supabase: IngestionSupabaseClient): P
     selectActive(supabase, "courses", "id, name, slug"),
     selectActive(supabase, "branches", "id, name, code, course_id"),
     selectActive(supabase, "semesters", "id, number, course_id"),
-    selectActive(supabase, "subjects", "id, code, name, course_id, branch_id, semester_id"),
+    selectActive(supabase, "subjects", "id, code, name, course_id, branch_id, applicable_branch_ids, semester_id, revision"),
   ]);
 
   for (const result of [courses, branches, semesters, subjects]) {
@@ -179,13 +198,20 @@ function titleTokenSet(value: string): Set<string> {
   );
 }
 
-/** Keeps discovery focused on Sem 1–6 CT/ME/EE/EC/CE + common subjects. */
-export function inScopeSubjects(catalog: CatalogLite, courseId: string): SubjectLite[] {
+/** Keeps discovery focused on Sem 1–6 CT/ME/EE/EC/CE + common subjects (optionally one revision). */
+export function inScopeSubjects(
+  catalog: CatalogLite,
+  courseId: string,
+  revision?: RevisionScheme | null,
+): SubjectLite[] {
   const targetBranchIds = new Set(
     catalog.branches.filter((b) => b.course_id === courseId && TARGET_BRANCH_CODES.has(b.code.toUpperCase())).map((b) => b.id),
   );
   return catalog.subjects.filter(
-    (s) => s.course_id === courseId && (s.branch_id === null || targetBranchIds.has(s.branch_id)),
+    (s) =>
+      s.course_id === courseId &&
+      (s.branch_id === null || targetBranchIds.has(s.branch_id)) &&
+      (!revision || (s.revision ?? DEFAULT_REVISION) === revision),
   );
 }
 
@@ -213,6 +239,8 @@ function rowToCandidate(row: PlanRow): IngestionCandidate {
   }
   return {
     source: row.ingestion_source,
+    revision: row.revision ?? candidateRevision({ hint: row.hint ?? {} }),
+    officialSourceUrl: row.official_source_url ?? null,
     sourceUrl: row.source_url,
     indexUrl: row.source_index_url?.trim() || INGESTION_SOURCES[row.ingestion_source].indexUrl,
     fileName: row.file_name?.trim() ? row.file_name.slice(0, 240) : fallbackName,
@@ -227,11 +255,11 @@ async function discoverFromSources(options: {
   fetcher: PoliteFetcher;
   catalog: CatalogLite;
   courseId: string;
+  revision?: RevisionScheme | null;
   isDeadlineExceeded: () => boolean;
 }): Promise<{ candidates: IngestionCandidate[]; stats: SourceStat[] }> {
-  const { sources, fetcher, catalog, courseId, isDeadlineExceeded } = options;
-  const scoped = inScopeSubjects(catalog, courseId);
-  const catalogCodes = new Set(scoped.map((s) => s.code.toUpperCase()));
+  const { sources, fetcher, catalog, courseId, revision, isDeadlineExceeded } = options;
+  const scopedAll = inScopeSubjects(catalog, courseId);
   const candidates: IngestionCandidate[] = [];
   const seenUrls = new Set<string>();
   const stats: SourceStat[] = [];
@@ -241,6 +269,12 @@ async function discoverFromSources(options: {
     for (const candidate of incoming) {
       if (seenUrls.has(candidate.sourceUrl)) continue;
       seenUrls.add(candidate.sourceUrl);
+      const rev = candidateRevision(candidate);
+      if (revision && rev !== revision) {
+        outOfScope += 1;
+        continue;
+      }
+      const scoped = scopedAll.filter((s) => (s.revision ?? DEFAULT_REVISION) === rev);
       if (!isCandidateInScope(candidate, scoped)) {
         outOfScope += 1;
         continue;
@@ -254,6 +288,15 @@ async function discoverFromSources(options: {
     const config = INGESTION_SOURCES[source];
     try {
       if (source === "nss_pandalam") {
+        if (revision && revision !== DEFAULT_REVISION) {
+          stats.push({
+            source,
+            status: "ok",
+            candidates: 0,
+            errorMessage: `NSS Pandalam listing verified for Revision 2021 only; skipped for Revision ${revision}.`,
+          });
+          continue;
+        }
         const { html } = await fetcher.fetchHtml(config.indexUrl, source, MAX_INGESTION_HTML_BYTES);
         const parsed = parseNssQuestions(html, config.indexUrl);
         const outOfScope = pushCandidates(parsed.candidates);
@@ -261,24 +304,92 @@ async function discoverFromSources(options: {
           source,
           status: "ok",
           candidates: parsed.candidates.length - outOfScope,
+          byRevision: { "2021": parsed.candidates.length - outOfScope },
           skippedOffDomain: parsed.skippedOffDomain,
           skippedOutOfScope: outOfScope,
         });
-      } else if (source === "polypmna_notes") {
-        const commits = await fetcher.fetchJson(POLY_PMNA_COMMITS_URL, source, MAX_INGESTION_MANIFEST_BYTES);
-        const pdfRepoCommit = resolvePolyPmnaManifestCommit(commits);
-        const manifest = await fetcher.fetchJson(config.indexUrl, source, MAX_INGESTION_MANIFEST_BYTES);
-        const parsed = parsePolyPmnaManifest(manifest, catalogCodes, config.indexUrl, pdfRepoCommit);
-        const outOfScope = pushCandidates(parsed.candidates);
+      } else if (source === "polypmna_notes" || source === "sitttr_official") {
+        const available = source === "polypmna_notes" ? NOTES_REVISIONS : MIRRORED_DIPLOMA_REVISIONS;
+        const revisions = (
+          revision ? (available.includes(revision as never) ? [revision] : []) : available
+        ) as RevisionScheme[];
+        if (revisions.length === 0) {
+          stats.push({
+            source,
+            status: "ok",
+            candidates: 0,
+            errorMessage: `No verified ${config.label} manifest exists for Revision ${revision} (never substitutes another scheme).`,
+          });
+          continue;
+        }
+        // Independent manifest lookups are fetched concurrently; each manifest
+        // resolves its own immutable PDF-repo commit pin.
+        const settled = await Promise.all(
+          revisions.map(async (rev) => {
+            const manifestPath =
+              source === "polypmna_notes" ? polyPmnaNotesManifestPath(rev) : polyPmnaSitttrManifestPath(rev);
+            const commits = await fetcher.fetchJson(polyPmnaCommitsUrl(manifestPath), source, MAX_INGESTION_MANIFEST_BYTES);
+            const pdfRepoCommit = resolvePolyPmnaManifestCommit(commits);
+            const indexUrl = polyPmnaContentsUrl(manifestPath);
+            const manifest = await fetcher.fetchJson(indexUrl, source, MAX_INGESTION_MANIFEST_BYTES);
+            if (source === "polypmna_notes") {
+              const codes = new Set(
+                inScopeSubjects(catalog, courseId, rev).map((subj) => subj.code.toUpperCase()),
+              );
+              return { rev, indexUrl, parsed: parsePolyPmnaNotesManifest(manifest, rev, codes, indexUrl, pdfRepoCommit) };
+            }
+            return {
+              rev,
+              indexUrl,
+              parsed: parseSitttrManifest(manifest, rev as (typeof MIRRORED_DIPLOMA_REVISIONS)[number], {
+                catalog,
+                courseId,
+                targetBranchCodes: TARGET_BRANCH_CODES,
+                pdfRepoCommit,
+                indexUrl,
+              }),
+            };
+          }),
+        );
+        let total = 0;
+        let offDomain = 0;
+        let wrongRevision = 0;
+        let outOfScope = 0;
+        let noSyllabus = 0;
+        const byRevision: Partial<Record<RevisionScheme, number>> = {};
+        const schemeDocuments: SitttrSchemeDocument[] = [];
+        for (const { rev, parsed } of settled) {
+          const skipped = pushCandidates(parsed.candidates);
+          const accepted = parsed.candidates.length - skipped;
+          byRevision[rev] = accepted;
+          total += accepted;
+          offDomain += parsed.skippedOffDomain;
+          wrongRevision += parsed.skippedWrongRevision;
+          outOfScope += skipped;
+          noSyllabus += parsed.skippedNoOfficialSyllabus ?? 0;
+          if (parsed.schemeDocuments) schemeDocuments.push(...parsed.schemeDocuments);
+        }
         stats.push({
           source,
           status: "ok",
-          candidates: parsed.candidates.length - outOfScope,
-          skippedOffDomain: parsed.skippedOffDomain,
-          skippedWrongRevision: parsed.skippedWrongRevision,
+          candidates: total,
+          byRevision,
+          skippedOffDomain: offDomain,
+          skippedWrongRevision: wrongRevision,
           skippedOutOfScope: outOfScope,
+          skippedNoOfficialSyllabus: noSyllabus,
+          ...(schemeDocuments.length > 0 ? { schemeDocuments } : {}),
         });
       } else {
+        if (revision && revision !== DEFAULT_REVISION) {
+          stats.push({
+            source,
+            status: "ok",
+            candidates: 0,
+            errorMessage: `WPTC Kayamkulam listing verified for Revision 2021 only; skipped for Revision ${revision}.`,
+          });
+          continue;
+        }
         const { html } = await fetcher.fetchHtml(config.indexUrl, source, MAX_INGESTION_HTML_BYTES);
         const index = parseWptcIndex(html, config.indexUrl);
         let fetched = 0;
@@ -304,10 +415,12 @@ async function discoverFromSources(options: {
             deferred += 1;
           }
         }
+        const accepted = candidates.filter((c) => c.source === source).length;
         stats.push({
           source,
           status: deferred > 0 && fetched === 0 ? "failed" : deferred > 0 ? "deferred" : "ok",
-          candidates: candidates.filter((c) => c.source === source).length,
+          candidates: accepted,
+          byRevision: { "2021": accepted },
           subpagesFetched: fetched,
           subpagesDeferred: deferred,
           skippedOffDomain: offDomain,
@@ -331,11 +444,41 @@ async function discoverFromSources(options: {
   return { candidates, stats };
 }
 
+type RevisionRollup = Record<RevisionScheme, { discovered: number; publish: number; duplicate: number; quarantined: number; failed: number }>;
+
+function emptyRevisionRollup(): RevisionRollup {
+  return Object.fromEntries(
+    REVISION_SCHEMES.map((rev) => [rev, { discovered: 0, publish: 0, duplicate: 0, quarantined: 0, failed: 0 }]),
+  ) as RevisionRollup;
+}
+
+function summarizeByRevision(
+  discovered: IngestionCandidate[],
+  results: ProcessedItemResult[],
+  sourceStats: SourceStat[],
+): { rollup: RevisionRollup; skippedNoOfficialSyllabus: number; skippedCrossRevisionEntries: number } {
+  const rollup = emptyRevisionRollup();
+  for (const c of discovered) rollup[candidateRevision(c)].discovered += 1;
+  for (const r of results) {
+    const bucket = rollup[r.resource?.revision ?? candidateRevision(r.candidate)];
+    if (r.outcome === "dry_run_publish" || r.outcome === "published" || r.outcome === "queued_review") bucket.publish += 1;
+    else if (r.outcome === "dry_run_duplicate" || r.outcome === "duplicate" || r.outcome === "excluded") bucket.duplicate += 1;
+    else if (r.outcome === "dry_run_quarantined" || r.outcome === "quarantined") bucket.quarantined += 1;
+    else if (r.outcome === "failed") bucket.failed += 1;
+  }
+  return {
+    rollup,
+    skippedNoOfficialSyllabus: sourceStats.reduce((sum, s) => sum + (s.skippedNoOfficialSyllabus ?? 0), 0),
+    skippedCrossRevisionEntries: sourceStats.reduce((sum, s) => sum + (s.skippedWrongRevision ?? 0), 0),
+  };
+}
+
 export type ExecuteIngestionOptions = {
   supabase: IngestionSupabaseClient;
   caller: SyncCaller;
   dryRun?: boolean;
   source?: IngestionSourceId | null;
+  revision?: RevisionScheme | null;
   limit?: number;
   force?: boolean;
   triggerSource?: "cron" | "admin" | "external" | "cli";
@@ -356,6 +499,7 @@ export async function executeResourceIngestion(options: ExecuteIngestionOptions)
     caller,
     dryRun = false,
     source = null,
+    revision = null,
     force = false,
     triggerSource = caller.kind === "admin" ? "admin" : "cron",
     revalidate,
@@ -373,8 +517,10 @@ export async function executeResourceIngestion(options: ExecuteIngestionOptions)
   const loaded =
     options.catalogOverride ??
     (await loadIngestionCatalog(supabase));
-  if ("error" in loaded && loaded.error) {
-    return jsonResult(500, { status: "error", error: "catalog_unavailable", message: loaded.error });
+  const loadError = "error" in loaded && typeof loaded.error === "string" ? loaded.error : undefined;
+  if (loadError) {
+    if (loadError.includes("revision")) return missingMigrationResult();
+    return jsonResult(500, { status: "error", error: "catalog_unavailable", message: loadError });
   }
   const { catalog, courseId } = loaded;
 
@@ -418,6 +564,7 @@ export async function executeResourceIngestion(options: ExecuteIngestionOptions)
       fetcher,
       catalog,
       courseId,
+      revision,
       isDeadlineExceeded,
     });
     discovered = result.candidates;
@@ -434,6 +581,7 @@ export async function executeResourceIngestion(options: ExecuteIngestionOptions)
             started_at: startedAt,
             trigger_source: triggerSource,
             source_filter: source,
+            revision_filter: revision,
             discovered_count: 0,
             error_code: failedStats[0].errorCode ?? "discovery_failed",
             error_message: failedStats.map((s) => `${s.source}: ${s.errorMessage}`).join(" | ").slice(0, 500),
@@ -442,48 +590,95 @@ export async function executeResourceIngestion(options: ExecuteIngestionOptions)
           p_sync_secret: syncSecret,
         });
       }
-      return jsonResult(dryRun ? 200 : 502, {
-        status: dryRun ? "dry_run" : "failed",
-        error: failedStats[0].errorCode ?? "discovery_failed",
-        message: failedStats.map((s) => `${s.source}: ${s.errorMessage}`).join(" | "),
-        discovered: 0,
-        sources: sourceStats,
-        items: [],
-      });
+      // Partial source outages (e.g. a college site blocking automated
+      // requests) must NOT discard candidates already discovered from healthy
+      // sources such as SITTTR / POLY PMNA. Only bail out when nothing at all
+      // was discovered.
+      if (sourceStats.every((s) => s.status === "failed")) {
+        return jsonResult(dryRun ? 200 : 502, {
+          status: dryRun ? "dry_run" : "failed",
+          error: failedStats[0].errorCode ?? "discovery_failed",
+          message: failedStats.map((s) => `${s.source}: ${s.errorMessage}`).join(" | "),
+          discovered: 0,
+          sources: sourceStats,
+          items: [],
+        });
+      }
     }
   }
 
-  const planRpc = await supabase.rpc("resource_ingestion_plan", {
-    p_candidates: discovered,
-    p_limit: limit,
-    p_dry_run: dryRun,
-    p_force: force,
-    p_sync_secret: syncSecret,
-  });
-  if (planRpc.error) {
-    if (isMissingIngestionMigration(planRpc.error)) return missingMigrationResult();
-    return jsonResult(500, { status: "error", error: "plan_failed", message: planRpc.error.message });
+  // Register in bounded chunks so multi-revision discovery (1,000+ candidates)
+  // never exceeds SQL JSON limits or statement timeouts. Live runs read the
+  // final DB-backed queue; dry runs persist nothing and take the first chunk's
+  // unseen preview rows.
+  const chunks: IngestionCandidate[][] = [];
+  for (let i = 0; i < discovered.length; i += INGESTION_PLAN_CHUNK_SIZE) {
+    chunks.push(discovered.slice(i, i + INGESTION_PLAN_CHUNK_SIZE));
   }
-  const plan = (planRpc.data ?? { status: "error" }) as PlanResponse;
+  if (chunks.length === 0) chunks.push([]);
 
-  if (plan.status === "locked") {
-    return jsonResult(409, { status: "locked", message: "Another ingestion run holds the database lock. Try again shortly." });
-  }
-  if (plan.status === "disabled") {
-    return jsonResult(200, { status: "disabled", message: "Resource ingestion is paused." });
-  }
-  if (plan.error === "admin_session_required") {
-    return jsonResult(403, {
-      status: "error",
-      error: "admin_session_required",
-      message:
-        plan.message ??
-        "Live PDF publishing requires an admin session (storage RLS allows admin JWTs only; no service-role key is used). Use POLYHUB_ADMIN_EMAIL/POLYHUB_ADMIN_PASSWORD with the CLI, the Admin console, or --dry-run.",
+  let plan!: PlanResponse;
+  let aggregateRegistered = 0;
+  let aggregateKnown = 0;
+  let aggregateExcluded = 0;
+  let aggregateInvalid = 0;
+  let previewPending: PlanRow[] | null = null;
+  let planMode: IngestionMode | undefined;
+
+  for (const chunk of chunks) {
+    const planRpc = await supabase.rpc("resource_ingestion_plan", {
+      p_candidates: chunk,
+      p_limit: limit,
+      p_dry_run: dryRun,
+      p_force: force,
+      p_sync_secret: syncSecret,
+      p_source: source,
+      p_revision: revision,
     });
+    if (planRpc.error) {
+      if (isMissingIngestionMigration(planRpc.error)) return missingMigrationResult();
+      return jsonResult(500, { status: "error", error: "plan_failed", message: planRpc.error.message });
+    }
+    const current = (planRpc.data ?? { status: "error" }) as PlanResponse;
+    if (current.status === "locked") {
+      return jsonResult(409, { status: "locked", message: "Another ingestion run holds the database lock. Try again shortly." });
+    }
+    if (current.status === "disabled") {
+      return jsonResult(200, { status: "disabled", message: "Resource ingestion is paused." });
+    }
+    if (current.error === "admin_session_required") {
+      return jsonResult(403, {
+        status: "error",
+        error: "admin_session_required",
+        message:
+          current.message ??
+          "Live PDF publishing requires an admin session (storage RLS allows admin JWTs only; no service-role key is used). Use POLYHUB_ADMIN_EMAIL/POLYHUB_ADMIN_PASSWORD with the CLI, the Admin console, or --dry-run.",
+      });
+    }
+    if (current.status !== "ok") {
+      return jsonResult(500, { status: "error", error: "plan_rejected", message: current.message ?? "Plan was rejected." });
+    }
+    aggregateRegistered += current.registered ?? (dryRun ? chunk.length : 0);
+    aggregateKnown += current.already_known ?? 0;
+    aggregateExcluded += current.excluded ?? 0;
+    aggregateInvalid += current.invalid ?? 0;
+    planMode = current.mode ?? planMode;
+    if (dryRun) {
+      if (!previewPending && (current.pending?.length ?? 0) > 0) previewPending = current.pending ?? [];
+    } else {
+      previewPending = current.pending ?? [];
+    }
+    plan = current;
   }
-  if (plan.status !== "ok") {
-    return jsonResult(500, { status: "error", error: "plan_rejected", message: plan.message ?? "Plan was rejected." });
-  }
+  plan = {
+    ...plan,
+    registered: aggregateRegistered,
+    already_known: aggregateKnown,
+    excluded: aggregateExcluded,
+    invalid: aggregateInvalid,
+    pending: previewPending ?? [],
+    mode: planMode,
+  };
 
   const mode: IngestionMode = plan.mode ?? "auto_publish";
   const pending = (plan.pending ?? []).map(rowToCandidate);
@@ -663,7 +858,7 @@ export async function executeResourceIngestion(options: ExecuteIngestionOptions)
     const path =
       mode === "review"
         ? `${caller.kind === "admin" ? caller.userId : ""}/${fileId}.pdf`
-        : `${new Date(now()).getUTCFullYear()}/${fileId}.pdf`;
+        : `${resource.revision}/${new Date(now()).getUTCFullYear()}/${fileId}.pdf`;
 
     const uploadResult = await supabase.storage.from(bucket).upload(path, bytes.slice(), {
       contentType: "application/pdf",
@@ -716,9 +911,14 @@ export async function executeResourceIngestion(options: ExecuteIngestionOptions)
       wouldQuarantine: results.filter((r) => r.outcome === "dry_run_quarantined").length,
       wouldFail: results.filter((r) => r.outcome === "failed").length,
     };
+    const revisionSummary = summarizeByRevision(discovered, results, sourceStats);
     return jsonResult(200, {
       status: "dry_run",
       dryRun: true,
+      revision,
+      byRevision: revisionSummary.rollup,
+      skippedNoOfficialSyllabus: revisionSummary.skippedNoOfficialSyllabus,
+      skippedCrossRevisionEntries: revisionSummary.skippedCrossRevisionEntries,
       mode,
       parserVersion: INGESTION_PARSER_VERSION,
       durationMs: now() - startedMs,
@@ -765,6 +965,7 @@ export async function executeResourceIngestion(options: ExecuteIngestionOptions)
       started_at: startedAt,
       trigger_source: triggerSource,
       source_filter: source,
+      revision_filter: revision,
       discovered_count: discovered.length,
       error_code: failedSources.length === sourceStats.length && failedSources.length > 0 ? "all_sources_failed" : null,
       error_message:
@@ -827,9 +1028,14 @@ export async function executeResourceIngestion(options: ExecuteIngestionOptions)
     revalidate?.();
   }
 
+  const liveRevisionSummary = summarizeByRevision(discovered, results, sourceStats);
   return jsonResult(200, {
     status: commit.status,
     dryRun: false,
+    revision,
+    byRevision: liveRevisionSummary.rollup,
+    skippedNoOfficialSyllabus: liveRevisionSummary.skippedNoOfficialSyllabus,
+    skippedCrossRevisionEntries: liveRevisionSummary.skippedCrossRevisionEntries,
     runId: commit.run_id ?? null,
     mode: commit.mode ?? mode,
     parserVersion: INGESTION_PARSER_VERSION,
@@ -871,7 +1077,7 @@ function missingMigrationResult(): IngestionHttpResult {
     status: "error",
     error: "migration_missing",
     message:
-      "Apply supabase/migrations/20261205000200_resource_ingestion.sql and 20261205000210_ingestion_allowlist_hardening.sql before running resource ingestion.",
+      "Apply supabase/migrations/20261205000200_resource_ingestion.sql through 20261206080200_seed_revision_subjects.sql before running multi-revision resource ingestion.",
   });
 }
 

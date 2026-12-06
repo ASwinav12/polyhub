@@ -1,6 +1,7 @@
 "use client";
 
 import { Field, Select } from "@/components/ui/form";
+import { branchScopeMatches, revisionTitle, type RevisionScheme } from "@/lib/revisions";
 import type { Catalog } from "@/lib/types";
 
 export interface AcademicValue {
@@ -13,12 +14,14 @@ export interface AcademicValue {
 export function subjectsForSelection(
   catalog: Catalog,
   value: Pick<AcademicValue, "courseId" | "branchId" | "semesterId">,
+  revision?: string | null,
 ) {
   return catalog.subjects.filter(
     (subject) =>
       subject.course_id === value.courseId &&
       (!value.semesterId || subject.semester_id === value.semesterId) &&
-      (!value.branchId || subject.branch_id === value.branchId || subject.branch_id === null),
+      (!revision || subject.revision === revision) &&
+      branchScopeMatches(subject, value.branchId),
   );
 }
 
@@ -31,6 +34,8 @@ export function AcademicSelects({
   subjectOptional = true,
   errors,
   disabled = false,
+  revision,
+  onRevisionChange,
 }: {
   catalog: Catalog;
   value: AcademicValue;
@@ -39,10 +44,14 @@ export function AcademicSelects({
   subjectOptional?: boolean;
   errors?: Partial<Record<keyof AcademicValue, string>>;
   disabled?: boolean;
+  revision?: RevisionScheme | string;
+  onRevisionChange?: (revision: RevisionScheme) => void;
 }) {
   const branches = catalog.branches.filter((b) => b.course_id === value.courseId);
   const semesters = catalog.semesters.filter((s) => s.course_id === value.courseId);
-  const subjects = subjectsForSelection(catalog, value);
+  const subjects = subjectsForSelection(catalog, value, revision);
+  const revisions = Array.from(new Set(catalog.subjects.map((s) => s.revision))).sort();
+  const branchCodes = Object.fromEntries(catalog.branches.map((b) => [b.id, b.code]));
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -94,6 +103,24 @@ export function AcademicSelects({
         </Select>
       </Field>
 
+      {onRevisionChange && (
+        <Field label="Revision scheme" htmlFor="ac-revision" hint="Your curriculum revision year">
+          <Select
+            id="ac-revision"
+            value={revision ?? ""}
+            disabled={disabled || !value.courseId}
+            onChange={(event) => onRevisionChange(event.target.value as RevisionScheme)}
+          >
+            {!revision && <option value="">Select revision</option>}
+            {revisions.map((rev) => (
+              <option key={rev} value={rev}>
+                {revisionTitle(rev)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
+
       {showSubject && (
         <Field
           label="Subject"
@@ -111,6 +138,10 @@ export function AcademicSelects({
             {subjects.map((subject) => (
               <option key={subject.id} value={subject.id}>
                 {subject.code} — {subject.name}
+                {!revision && revisions.length > 1 ? ` [Rev ${subject.revision}]` : ""}
+                {subject.applicable_branch_ids?.length
+                  ? ` (${subject.applicable_branch_ids.map((id) => branchCodes[id] ?? "").filter(Boolean).join("/")})`
+                  : ""}
               </option>
             ))}
           </Select>

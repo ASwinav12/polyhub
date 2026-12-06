@@ -14,6 +14,8 @@ export const MATERIAL_TYPES = [
   { value: "pdf_notes", label: "PDF Notes", description: "Complete notes in PDF form" },
   { value: "short_notes", label: "Short Notes", description: "Quick revision and formula sheets" },
   { value: "important_questions", label: "Important Questions", description: "Expected or frequently asked questions" },
+  { value: "syllabus", label: "Syllabus", description: "Official SITTTR / SBTE course curriculum & syllabus" },
+  { value: "lab_manual", label: "Lab Manual", description: "Official laboratory / practical manuals" },
   { value: "reference_material", label: "Reference Materials", description: "Textbooks, manuals and other references" },
   { value: "exam_preparation", label: "Exam Preparation", description: "Mock tests, guides and revision packs" },
   { value: "question_paper", label: "Question Paper", description: "Previous year or model question papers" },

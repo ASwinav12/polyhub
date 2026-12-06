@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   canonicalMonth,
   classifyDocument,
+  type CatalogLite,
   extractExamSessionFromText,
   hasBoardExamHeader,
   normalizeText,
@@ -13,6 +14,8 @@ import {
   BOARD_3021_REG_APR2024,
   COURSE_ID,
   HANDBOOK_1001,
+  BRANCH_IDS,
+  SEM_IDS,
   SUBJECT_IDS,
   TEST_CATALOG,
   makePdf,
@@ -119,5 +122,76 @@ describe("classifyDocument", () => {
     });
     assert.equal(resolved.branchAmbiguous, false);
     assert.equal(resolved.subjectId, SUBJECT_IDS["2021_ME"]);
+  });
+});
+
+describe("classifyDocument — shared-branch scopes + revision isolation", () => {
+  it("selects scoped shared subjects over unrestricted COMMON, rejects non-applicable branches, isolates revisions", () => {
+    const catalog: CatalogLite = {
+      ...TEST_CATALOG,
+      subjects: [
+        {
+          id: "common-5001",
+          code: "5001",
+          name: "Industrial Management and Safety",
+          course_id: COURSE_ID,
+          branch_id: null,
+          applicable_branch_ids: null,
+          semester_id: SEM_IDS[5],
+          revision: "2021",
+        },
+        {
+          id: "shared-5001",
+          code: "5001",
+          name: "Industrial Management and Safety",
+          course_id: COURSE_ID,
+          branch_id: null,
+          applicable_branch_ids: [BRANCH_IDS.EC, BRANCH_IDS.EE, BRANCH_IDS.ME],
+          semester_id: SEM_IDS[5],
+          revision: "2021",
+        },
+        {
+          id: "rev2015-3132",
+          code: "3132",
+          name: "Database Management System",
+          course_id: COURSE_ID,
+          branch_id: BRANCH_IDS.CT,
+          semester_id: SEM_IDS[3],
+          revision: "2015",
+        },
+      ],
+    };
+    const scoped = classifyDocument({
+      text: "Course Code : 5001 Course Title : Industrial Management and Safety Semester : 5",
+      fileName: "5001-syllabus.pdf",
+      catalog,
+      courseId: COURSE_ID,
+      revision: "2021",
+      hint: { branchCode: "ME", subjectCode: "5001" },
+    });
+    assert.equal(scoped.subjectId, "shared-5001");
+    assert.deepEqual(scoped.candidateBranchIds.sort(), [BRANCH_IDS.EC, BRANCH_IDS.EE, BRANCH_IDS.ME].sort());
+
+    const outOfScope = classifyDocument({
+      text: "Course Code : 5001 Course Title : Industrial Management and Safety Semester : 5",
+      fileName: "5001-syllabus.pdf",
+      catalog: {
+        ...catalog,
+        subjects: catalog.subjects.filter((s) => s.id !== "common-5001"),
+      },
+      courseId: COURSE_ID,
+      revision: "2021",
+      hint: { branchCode: "CT", subjectCode: "5001" },
+    });
+    assert.notEqual(outOfScope.subjectId, "shared-5001");
+
+    const rev21 = classifyDocument({
+      text: "Course Code : 3132 Course Title : Database Management System",
+      fileName: "3132-syllabus.pdf",
+      catalog,
+      courseId: COURSE_ID,
+      revision: "2021",
+    });
+    assert.notEqual(rev21.subjectId, "rev2015-3132");
   });
 });

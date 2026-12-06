@@ -14,7 +14,7 @@
     "db:set-sync-secret": "node scripts/set-sync-secret.mjs",
     "ingestion": "tsx scripts/ingestion/run.mts",
     "test:sbte": "tsx --test src/lib/sbte/*.test.ts",
-    "test:ingestion": "tsx --test src/lib/analysis/*.test.ts src/lib/ingestion/*.test.ts",
+    "test:ingestion": "tsx --test src/lib/analysis/*.test.ts src/lib/ingestion/*.test.ts src/lib/revisions.test.ts",
     "qa": "node scripts/qa/run.mjs"
   },
   "dependencies": {

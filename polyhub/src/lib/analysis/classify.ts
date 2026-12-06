@@ -7,12 +7,18 @@
  * Nothing is published automatically and low-confidence results are flagged.
  */
 
+import { DEFAULT_REVISION, type RevisionScheme } from "@/lib/revisions";
+
 export type SubjectLite = {
   id: string;
+  /** Curriculum revision of this subject row (defaults to 2021 for legacy callers). */
+  revision?: RevisionScheme;
   code: string;
   name: string;
   course_id: string;
   branch_id: string | null;
+  /** Exact branches for a 2–4-branch shared subject row (NULL/omitted = all branches when branch_id is NULL). */
+  applicable_branch_ids?: string[] | null;
   semester_id: string;
 };
 
@@ -26,7 +32,10 @@ export type CatalogLite = {
 export type ExamType = "regular" | "supplementary" | "improvement" | "model";
 
 export type ClassificationHint = {
+  revision?: RevisionScheme | null;
   branchCode?: string | null;
+  /** Verified multi-branch listing from an official manifest (2–4 branches sharing one PDF). */
+  branchCodes?: string[] | null;
   subjectCode?: string | null;
   materialType?: string | null;
   examType?: ExamType | null;
@@ -111,9 +120,27 @@ const TYPE_RULES: { type: string; label: string; patterns: RegExp[]; weight: num
     weight: 0.9,
   },
   {
+    type: "syllabus",
+    label: "syllabus",
+    patterns: [
+      /\bcourse\s+title\s*[:]/i,
+      /\bcourse\s+description\b/i,
+      /\btime\s+schedule\b/i,
+      /\bsyllabus\b/i,
+      /\bcourse\s+outcomes?\b/i,
+    ],
+    weight: 1,
+  },
+  {
+    type: "lab_manual",
+    label: "lab manual",
+    patterns: [/\blab(?:oratory)?\s+manual\b/i, /\blist\s+of\s+experiments\b/i],
+    weight: 0.95,
+  },
+  {
     type: "reference_material",
     label: "reference material",
-    patterns: [/lab\s*manual/i, /laboratory\s*manual/i, /text\s*book/i, /reference/i, /handbook/i, /syllabus/i],
+    patterns: [/text\s*book/i, /reference/i, /handbook/i],
     weight: 0.9,
   },
   {
@@ -226,7 +253,7 @@ export function detectExamType({
   ) {
     return "supplementary";
   }
-  if (hasBoardExamHeader(opening) || /\bTED\s*\(\s*21\s*\)/i.test(opening.slice(0, 250))) {
+  if (hasBoardExamHeader(opening) || /\bTED\s*\(\s*(?:15|21|26)\s*\)/i.test(opening.slice(0, 250))) {
     return "regular";
   }
   if (materialType === "question_paper" && hint?.examType) return hint.examType;
@@ -245,6 +272,8 @@ function detectAcademicYear(text: string) {
 /** Removes scheme markers ("Revision 2021", "TED (21) - 2022") so 2021 is never read as a board exam year. */
 function stripSchemeYears(value: string) {
   return value
+    .replace(/\bR\s*E\s*V\s*I\s*S\s*I\s*O\s*N\s*2\s*0\s*\d\s*\d\b/gi, " ")
+    .replace(/\brevision\s*\(\s*20\d{2}\s*\)\s*P?\b/gi, " ")
     .replace(/\brevision\s*[-–:.]?\s*20\d{2}\b/gi, " ")
     .replace(/\brev\.?\s*20\d{2}\b/gi, " ")
     .replace(/\b(?:TED|TE)\s*\(\s*\d{2}\s*\)\s*[-–:.]\s*20\d{2}\b/gi, " ");
@@ -293,7 +322,7 @@ function detectExamYear(text: string) {
   }
   const plain = cleaned.match(/\b((?:19|20)\d{2})\b/g);
   if (!plain) return null;
-  const nonScheme = plain.map(Number).filter((year) => year !== 2021 && year !== 2015 && year !== 2026);
+  const nonScheme = plain.map(Number).filter((year) => ![2015, 2019, 2021, 2022, 2026].includes(year));
   return nonScheme[0] ?? Number(plain[0]);
 }
 
@@ -340,15 +369,24 @@ function branchMentionedInHeader(
   branches: CatalogLite["branches"],
   courseId: string,
 ): CatalogLite["branches"][number] | null {
-  const lower = header.slice(0, 1200).toLowerCase();
+  // Programme declarations live in the header band, never in question bodies
+  // ("Name two electrical machines..."). Bare words like "electrical" in a
+  // course title (e.g. Basic Electrical Engineering for ME) are NOT a branch.
+  const lower = header.slice(0, 900).toLowerCase();
   const courseBranches = branches.filter((b) => b.course_id === courseId);
+  const programmeLine = lower
+    .split(/\n|\bpart\s*[-–]?\s*[ab]\b|\bi\.\s*answer\b|\b1\.\s/)
+    .find((line) => /program(?:me)?\s*(?:name)?\s*[:.-]|examination\s+in\b|branch\s*[:.-]|common\s+to\b/i.test(line))
+    ?.slice(0, 300);
+  if (!programmeLine) return null;
+
   // Prefer full programme names before short codes ("EC" appears inside words).
   const byName = courseBranches
-    .filter((b) => lower.includes(b.name.toLowerCase()))
+    .filter((b) => programmeLine.includes(b.name.toLowerCase()))
     .sort((a, b) => b.name.length - a.name.length)[0];
   if (byName) return byName;
-  const hasElectrical = /\belectrical\b/.test(lower);
-  const hasElectronics = /\belectronics\b/.test(lower);
+  const hasElectrical = /\belectrical\b/.test(programmeLine);
+  const hasElectronics = /\belectronics\b/.test(programmeLine);
   if (hasElectrical) {
     const ee = courseBranches.find((b) => b.code === "EE" && /electrical/i.test(b.name));
     if (ee) return ee;
@@ -358,10 +396,8 @@ function branchMentionedInHeader(
     if (ec) return ec;
   }
   return (
-    courseBranches.find(
-      (b) =>
-        /programme\s*(?:name)?\s*[:.-]/i.test(lower) &&
-        new RegExp(`\\b${escapeRegExp(b.code.toLowerCase())}\\b`).test(lower),
+    courseBranches.find((b) =>
+      new RegExp(`\\b${escapeRegExp(b.code.toLowerCase())}\\b`).test(programmeLine),
     ) ?? null
   );
 }
@@ -372,12 +408,14 @@ export function classifyDocument({
   catalog,
   courseId,
   hint,
+  revision,
 }: {
   text: string;
   fileName: string;
   catalog: CatalogLite;
   courseId: string;
   hint?: ClassificationHint;
+  revision?: RevisionScheme;
 }): Suggestion {
   // The first pages of a document carry the title, so weigh them more.
   const opening = text.slice(0, 1500);
@@ -385,13 +423,23 @@ export function classifyDocument({
   const reasons: string[] = [];
 
   // --- subject match: exact code, then subject name ------------------------
-  const courseSubjects = catalog.subjects.filter((subject) => subject.course_id === courseId);
+  // Subjects are strictly scoped to the target curriculum revision so a
+  // Revision 2015 code/title can never match a Revision 2021/2026 subject row.
+  const targetRevision = revision ?? hint?.revision ?? DEFAULT_REVISION;
+  const courseSubjects = catalog.subjects.filter(
+    (subject) => subject.course_id === courseId && (subject.revision ?? DEFAULT_REVISION) === targetRevision,
+  );
   const courseBranches = catalog.branches.filter((branch) => branch.course_id === courseId);
   const hintedBranch = hint?.branchCode
     ? (courseBranches.find((b) => b.code.toUpperCase() === hint.branchCode!.toUpperCase()) ?? null)
     : null;
   const headerBranch = branchMentionedInHeader(opening, catalog.branches, courseId);
-  const preferredBranchId = headerBranch?.id ?? hintedBranch?.id ?? null;
+  // Verified official listing / user hint outranks heuristic header text.
+  // A verified multi-branch scope (e.g. [CE, ME]) is never narrowed by a
+  // "(Common to AR / AU / CE / ME ...)" header scan picking one listed branch.
+  const hasMultiBranchHint = (hint?.branchCodes?.length ?? 0) >= 2;
+  const authoritativeBranchId = hasMultiBranchHint ? null : (hintedBranch?.id ?? null);
+  const softBranchId = hasMultiBranchHint ? null : (authoritativeBranchId ?? headerBranch?.id ?? null);
 
   const codeMatches = new Map<string, SubjectLite[]>();
   const searchSpace = maskNonCourseNumbers(`${fileName}\n${opening}`);
@@ -408,16 +456,72 @@ export function classifyDocument({
   let branchAmbiguous = false;
   let candidateBranchIds: string[] = [];
 
+  const hintedBranchIds = (hint?.branchCodes ?? [])
+    .map((code) => courseBranches.find((b) => b.code.toUpperCase() === code.toUpperCase())?.id)
+    .filter((id): id is string => Boolean(id))
+    .sort();
+
+  const appliesToBranch = (s: SubjectLite, branchId: string) =>
+    s.branch_id === branchId ||
+    (s.branch_id === null && (s.applicable_branch_ids == null || s.applicable_branch_ids.includes(branchId)));
+
+  const sameIdSet = (a: string[], b: string[]) => {
+    const sa = [...a].sort();
+    const sb = [...b].sort();
+    return sa.length === sb.length && sa.every((v, i) => v === sb[i]);
+  };
+
   const pickFromCandidates = (candidates: SubjectLite[]): SubjectLite | null => {
     if (candidates.length === 0) return null;
-    const distinctBranches = [...new Set(candidates.map((s) => s.branch_id ?? "common"))];
-    if (distinctBranches.length <= 1) return candidates[0];
-    if (preferredBranchId) {
-      const narrowed = candidates.find((s) => s.branch_id === preferredBranchId);
-      if (narrowed) return narrowed;
+    if (hintedBranchIds.length >= 2) {
+      const shared = candidates.find(
+        (s) =>
+          s.branch_id === null &&
+          s.applicable_branch_ids != null &&
+          sameIdSet(s.applicable_branch_ids, hintedBranchIds),
+      );
+      if (shared) {
+        reasons.push("Matched exact multi-branch subject scope from the official SITTTR listing.");
+        return shared;
+      }
     }
+    if (authoritativeBranchId) {
+      const eligible = candidates.filter((s) => appliesToBranch(s, authoritativeBranchId));
+      if (eligible.length === 0) {
+        // Verified official single-branch listing conflicts with every catalog
+        // row for this code: never leak into another branch's scope.
+        reasons.push("Verified source programme does not include this course code in the official catalog.");
+        return null;
+      }
+      if (eligible.length === 1) return eligible[0];
+      const scopeRank = (s: SubjectLite) =>
+        s.branch_id !== null ? 0 : s.applicable_branch_ids?.length ? 1 : 2;
+      return [...eligible].sort((a, b) => scopeRank(a) - scopeRank(b))[0];
+    }
+    // Soft header hint only disambiguates multiple catalog rows; it never vetoes
+    // a unique code+title+revision match because prose may name other programmes
+    // ("Common to AR / AU / CE / ME ...").
+    const narrowedByHeader = softBranchId ? candidates.filter((s) => appliesToBranch(s, softBranchId)) : [];
+    const eligible = narrowedByHeader.length > 0 ? narrowedByHeader : candidates;
+    if (eligible.length === 1) return eligible[0];
+    if (softBranchId && narrowedByHeader.length > 1) {
+      const scopeRank = (s: SubjectLite) =>
+        s.branch_id !== null ? 0 : s.applicable_branch_ids?.length ? 1 : 2;
+      const ranked = [...eligible].sort((a, b) => scopeRank(a) - scopeRank(b));
+      if (scopeRank(ranked[0]) < scopeRank(ranked[1])) return ranked[0];
+    }
+    const distinctScopes = new Set(
+      eligible.map((s) => s.branch_id ?? `shared:${(s.applicable_branch_ids ?? []).join(",")}`),
+    );
+    if (distinctScopes.size <= 1) return eligible[0];
     branchAmbiguous = true;
-    candidateBranchIds = candidates.map((s) => s.branch_id).filter((id): id is string => Boolean(id));
+    candidateBranchIds = [
+      ...new Set(
+        eligible.flatMap((s) =>
+          s.branch_id ? [s.branch_id] : (s.applicable_branch_ids ?? courseBranches.map((b) => b.id)),
+        ),
+      ),
+    ];
     return null;
   };
 
@@ -435,6 +539,9 @@ export function classifyDocument({
     const primary = orderedCodes[0];
     subject = pickFromCandidates(primary.subjects);
     if (subject) {
+      if (subject.branch_id === null && subject.applicable_branch_ids?.length) {
+        candidateBranchIds = [...subject.applicable_branch_ids];
+      }
       subjectScore = orderedCodes.length === 1 ? 0.9 : 0.65;
       reasons.push(`Subject code ${subject.code} found in the document.`);
       if (orderedCodes.length > 1) {

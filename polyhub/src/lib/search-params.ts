@@ -1,4 +1,5 @@
 import type { ResourceListParams } from "@/lib/types";
+import { parseRevisionScheme } from "@/lib/revisions";
 
 export type RawSearchParams = Record<string, string | string[] | undefined>;
 
@@ -12,6 +13,7 @@ export function parseResourceParams(sp: RawSearchParams): ResourceListParams {
     q: first(sp.q),
     course: first(sp.course),
     branch: first(sp.branch),
+    revision: parseRevisionScheme(first(sp.revision)) ?? undefined,
     semester: first(sp.semester),
     subject: first(sp.subject),
     type: first(sp.type),
@@ -36,6 +38,7 @@ export function pageHref(base: string, params: ResourceListParams, page: number)
     q: params.q,
     course: params.course,
     branch: params.branch,
+    revision: params.revision,
     semester: params.semester,
     subject: params.subject,
     type: params.type,

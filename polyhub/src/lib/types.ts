@@ -1,18 +1,24 @@
 import type { Database } from "@/lib/database.types";
+import type { RevisionScheme } from "@/lib/revisions";
 
 export type Tables<T extends keyof Database["public"]["Tables"]> =
   Database["public"]["Tables"][T]["Row"];
 
-export type SubjectRef = Pick<Tables<"subjects">, "id" | "code" | "name">;
+export type SubjectRef = Pick<Tables<"subjects">, "id" | "code" | "name"> & {
+  revision?: string;
+  applicable_branch_ids?: string[] | null;
+};
 export type SemesterRef = Pick<Tables<"semesters">, "id" | "number" | "name">;
 export type BranchRef = Pick<Tables<"branches">, "id" | "name" | "code" | "slug">;
-export type CourseRef = Pick<Tables<"courses">, "id" | "name" | "slug" | "short_name">;
+export type CourseRef = Pick<Tables<"courses">, "id" | "name" | "slug" | "short_name"> & {
+  branches?: { id: string; code: string }[];
+};
 export type AuthorRef = Pick<Tables<"profiles">, "id" | "username" | "display_name">;
 /** Videos only expose the submitter's display name (see `get_video_authors`). */
 export type VideoAuthorRef = { display_name: string | null };
 
 export const RESOURCE_SELECT =
-  "*, subject:subjects(id, code, name), semester:semesters(id, number, name), branch:branches(id, name, code, slug), course:courses(id, name, slug, short_name)";
+  "*, subject:subjects(id, code, name, revision, applicable_branch_ids), semester:semesters(id, number, name), branch:branches(id, name, code, slug), course:courses(id, name, slug, short_name, branches(id, code))";
 
 type ResourceRelations = {
   subject: SubjectRef | null;
@@ -73,13 +79,20 @@ export interface Catalog {
   courses: CourseRef[];
   branches: (BranchRef & { course_id: string })[];
   semesters: (SemesterRef & { course_id: string })[];
-  subjects: (SubjectRef & { course_id: string; branch_id: string | null; semester_id: string })[];
+  subjects: (SubjectRef & {
+    course_id: string;
+    branch_id: string | null;
+    applicable_branch_ids: string[] | null;
+    semester_id: string;
+    revision: string;
+  })[];
 }
 
 export type ResourceListParams = {
   q?: string;
   course?: string;
   branch?: string;
+  revision?: RevisionScheme;
   semester?: string;
   subject?: string;
   type?: string;

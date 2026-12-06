@@ -1,8 +1,13 @@
-# Verified Revision 2021 Resource Ingestion
+# Verified Multi-Revision Resource Ingestion (2015 / 2021 / 2026)
 
-Automated discovery, download, validation, deduplication and publishing of SBTE Kerala
-**Revision 2021** question papers, study notes/PDFs and important questions for
-Semesters 1–6 (CT, ME, EE, EC, CE + common subjects).
+Automated discovery, download, validation, deduplication and publishing of SBTE Kerala /
+SITTTR official syllabi, model question papers and lab manuals (**Revisions 2015, 2021, 2026**),
+Revision 2021 board papers and POLY PMNA study notes (**Revisions 2021, 2026**) for
+CT, ME, EE, EC, CE + common and exact shared-branch subjects.
+
+See [SBTE_REVISION_SCHEMES.md](./SBTE_REVISION_SCHEMES.md) for scheme facts (including
+2019 Part-Time and catalog-only 2022 KGCE/KGTE), shared-branch scope rules and the
+817-PDF zero-write audit results.
 
 No Supabase service-role key is used anywhere.
 
@@ -17,9 +22,9 @@ Allowlisted index / manifest
   -> %PDF magic bytes + SHA-256   (matches pinned manifest SHA-256 for POLY PMNA)
   -> extractPdfText() (pdfjs)     buffer copied so caller bytes stay intact for hashing/upload
   -> classifyDocument()           subject, branch, semester, material type, exam year/session/type
-  -> verifyCandidateDocument()    strict Rev 2021 + first-page title/code/branch verification
+  -> verifyCandidateDocument()    strict target-revision + first-page title/code/branch/scope verification
   -> in-batch + check_duplicate_hash() pre-upload dedup (SHA-256 AND normalised dedupKey)
-  -> storage upload (admin JWT)   materials/YYYY/<uuid>.pdf  OR  submissions/<adminUid>/<uuid>.pdf
+  -> storage upload (admin JWT)   materials/<revision>/<year>/<uuid>.pdf  OR  submissions/<adminUid>/<uuid>.pdf
   -> resource_ingestion_commit()  SQL re-validates URL, path, subject FK, exclusions, cross-table dedup;
                                   adopts provenance onto existing rows without changing is_published;
                                   unique partial indexes prevent race duplicates

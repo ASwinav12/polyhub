@@ -24,6 +24,7 @@ import { createClient } from "@/lib/supabase/client";
 import { randomId } from "@/lib/random-id";
 import type { Database } from "@/lib/database.types";
 import { EXAM_SESSIONS, MATERIAL_TYPES, MATERIAL_TYPE_LABELS, MAX_FILE_SIZE_BYTES, academicYearOptions } from "@/lib/constants";
+import { DEFAULT_REVISION, parseRevisionScheme, type RevisionScheme } from "@/lib/revisions";
 import type { Catalog, Submission } from "@/lib/types";
 import { cn, formatBytes, friendlyError } from "@/lib/utils";
 import { submissionSchema } from "@/lib/validations";
@@ -81,6 +82,9 @@ export function ContributionForm({
     semesterId: existing?.semester_id ?? "",
     subjectId: existing?.subject_id ?? "",
   });
+  const [revision, setRevision] = useState<RevisionScheme>(
+    parseRevisionScheme(existing?.revision ?? existing?.subject?.revision) ?? DEFAULT_REVISION,
+  );
   const [subjectCodeText, setSubjectCodeText] = useState(existing?.subject_code_text ?? "");
   const [academicYear, setAcademicYear] = useState(existing?.academic_year ?? "");
   const [examSession, setExamSession] = useState(existing?.exam_session ?? "");
@@ -109,6 +113,11 @@ export function ContributionForm({
       }
       setAnalysis(body);
       const s = body.suggestion;
+      const matchedSubject = s.subjectId ? catalog.subjects.find((sub) => sub.id === s.subjectId) : null;
+      if (matchedSubject?.revision) {
+        const detected = parseRevisionScheme(matchedSubject.revision);
+        if (detected) setRevision(detected);
+      }
       setAcademic((current) => ({
         courseId: current.courseId,
         branchId: current.branchId || s.branchId || "",
@@ -202,6 +211,9 @@ export function ContributionForm({
       uploaded = true;
     }
 
+    const chosenSubject = parsed.data.subjectId ? catalog.subjects.find((sub) => sub.id === parsed.data.subjectId) : null;
+    const rowRevision = parseRevisionScheme(chosenSubject?.revision) ?? revision;
+
     const row: Database["public"]["Tables"]["student_submissions"]["Insert"] = {
       id,
       user_id: user.id,
@@ -209,7 +221,9 @@ export function ContributionForm({
       description: parsed.data.description || null,
       material_type: parsed.data.materialType as Database["public"]["Enums"]["material_type"],
       course_id: parsed.data.courseId,
+      revision: rowRevision,
       branch_id: parsed.data.branchId || null,
+      applicable_branch_ids: parsed.data.branchId ? null : (chosenSubject?.applicable_branch_ids ?? null),
       semester_id: parsed.data.semesterId,
       subject_id: parsed.data.subjectId || null,
       subject_code_text: parsed.data.subjectCodeText || null,
@@ -415,7 +429,12 @@ export function ContributionForm({
             <AcademicSelects
               catalog={catalog}
               value={academic}
-              onChange={setAcademic}
+              onChange={(next) => setAcademic(next)}
+              revision={revision}
+              onRevisionChange={(rev) => {
+                setRevision(rev);
+                setAcademic((cur) => ({ ...cur, subjectId: "" }));
+              }}
               errors={{ semesterId: academic.semesterId ? undefined : "Choose a semester" }}
             />
 

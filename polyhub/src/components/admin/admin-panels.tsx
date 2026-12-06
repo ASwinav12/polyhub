@@ -17,6 +17,7 @@ import type { Database } from "@/lib/database.types";
 import { NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_LABELS, REPORT_REASON_LABELS, ROLE_LABELS } from "@/lib/constants";
 import type { AdminOverview } from "@/lib/queries";
 import type { AppRole, Catalog, ModerationLog, Profile, Report, UniversityNotification, Video } from "@/lib/types";
+import { DEFAULT_REVISION, REVISION_SCHEMES, REVISION_SCHEME_META, type RevisionScheme } from "@/lib/revisions";
 import type { NotificationSyncExclusion, NotificationSyncRun, NotificationSyncSettings } from "@/lib/sbte/shared";
 import { formatDate, formatDateTime, friendlyError, timeAgo } from "@/lib/utils";
 import { notificationSchema } from "@/lib/validations";
@@ -838,6 +839,8 @@ export function AdminSubjectsPanel({ catalog, role, onDone }: { catalog: Catalog
   const [courseId, setCourseId] = useState(catalog.courses[0]?.id ?? "");
   const [branchId, setBranchId] = useState("");
   const [semesterId, setSemesterId] = useState("");
+  const [subjectRevision, setSubjectRevision] = useState<RevisionScheme>(DEFAULT_REVISION);
+  const [revisionFilter, setRevisionFilter] = useState<RevisionScheme | "">(DEFAULT_REVISION);
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -849,13 +852,14 @@ export function AdminSubjectsPanel({ catalog, role, onDone }: { catalog: Catalog
   const subjects = catalog.subjects.filter(
     (subject) =>
       subject.course_id === courseId &&
-      (!branchId || subject.branch_id === branchId || subject.branch_id === null) &&
+      (!revisionFilter || subject.revision === revisionFilter) &&
+      (!branchId || subject.branch_id === branchId || (subject.branch_id === null && (!subject.applicable_branch_ids || subject.applicable_branch_ids.includes(branchId)))) &&
       (!semesterId || subject.semester_id === semesterId),
   );
 
   async function addSubject(event: React.FormEvent) {
     event.preventDefault();
-    if (!/^\d{3,6}$/.test(code.trim()) || name.trim().length < 3 || !semesterId) {
+    if (!/^[0-9]{3,5}[A-Z]?$/i.test(code.trim()) || name.trim().length < 3 || !semesterId) {
       toast({ title: "Enter a numeric subject code, a name and a semester", variant: "error" });
       return;
     }
@@ -865,6 +869,7 @@ export function AdminSubjectsPanel({ catalog, role, onDone }: { catalog: Catalog
       code: code.trim(),
       name: name.trim(),
       course_id: courseId,
+      revision: subjectRevision,
       branch_id: branchId || null,
       semester_id: semesterId,
     });
@@ -936,14 +941,27 @@ export function AdminSubjectsPanel({ catalog, role, onDone }: { catalog: Catalog
 
       <Card className="p-5">
         <h2 className="text-base font-semibold text-ink">Add a subject</h2>
-        <form onSubmit={(event) => void addSubject(event)} className="mt-4 grid gap-4 sm:grid-cols-3">
+        <form onSubmit={(event) => void addSubject(event)} className="mt-4 grid gap-4 sm:grid-cols-4">
+          <Field label="Revision" htmlFor="new-subject-revision" required>
+            <Select
+              id="new-subject-revision"
+              value={subjectRevision}
+              onChange={(event) => setSubjectRevision(event.target.value as RevisionScheme)}
+            >
+              {REVISION_SCHEMES.map((rev) => (
+                <option key={rev} value={rev}>
+                  {REVISION_SCHEME_META[rev].label}
+                </option>
+              ))}
+            </Select>
+          </Field>
           <Field label="Code" htmlFor="new-subject-code" required>
             <Input id="new-subject-code" value={code} onChange={(event) => setCode(event.target.value)} placeholder="3132" />
           </Field>
           <Field label="Name" htmlFor="new-subject-name" required className="sm:col-span-2">
             <Input id="new-subject-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Programming in C" />
           </Field>
-          <div className="sm:col-span-3">
+          <div className="sm:col-span-4">
             <Button type="submit" disabled={busy || !semesterId}>
               {busy && <Spinner />}
               Add subject to the selected semester
@@ -973,11 +991,30 @@ export function AdminSubjectsPanel({ catalog, role, onDone }: { catalog: Catalog
       )}
 
       <div>
-        <h2 className="text-base font-semibold text-ink">Subjects ({subjects.length})</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-semibold text-ink">
+            Subjects ({subjects.length}
+            {subjects.length > 200 ? ", first 200 shown" : ""})
+          </h2>
+          <Select
+            aria-label="Filter subjects by revision"
+            value={revisionFilter}
+            onChange={(event) => setRevisionFilter(event.target.value as RevisionScheme | "")}
+            className="max-w-[220px]"
+          >
+            <option value="">All revisions</option>
+            {REVISION_SCHEMES.map((rev) => (
+              <option key={rev} value={rev}>
+                {REVISION_SCHEME_META[rev].label}
+              </option>
+            ))}
+          </Select>
+        </div>
         <div className="mt-3 overflow-hidden rounded-xl border border-line">
           <table className="w-full text-sm">
             <thead className="bg-surface-2 text-left text-xs text-muted">
               <tr>
+                <th className="px-3 py-2 font-medium">Rev</th>
                 <th className="px-3 py-2 font-medium">Code</th>
                 <th className="px-3 py-2 font-medium">Name</th>
                 <th className="px-3 py-2 font-medium">Branch</th>
@@ -987,10 +1024,14 @@ export function AdminSubjectsPanel({ catalog, role, onDone }: { catalog: Catalog
             <tbody className="divide-y divide-line">
               {subjects.slice(0, 200).map((subject) => (
                 <tr key={subject.id}>
+                  <td className="px-3 py-2 text-muted">{subject.revision}</td>
                   <td className="px-3 py-2 font-mono text-xs text-ink">{subject.code}</td>
                   <td className="px-3 py-2 text-ink">{subject.name}</td>
                   <td className="px-3 py-2 text-muted">
-                    {catalog.branches.find((branch) => branch.id === subject.branch_id)?.code ?? "Common"}
+                    {catalog.branches.find((branch) => branch.id === subject.branch_id)?.code ??
+                      (subject.applicable_branch_ids?.length
+                        ? `Shared (${subject.applicable_branch_ids.map((id) => catalog.branches.find((b) => b.id === id)?.code ?? "").filter(Boolean).join(", ")})`
+                        : "Common")}
                   </td>
                   <td className="px-3 py-2 text-muted">
                     {catalog.semesters.find((semester) => semester.id === subject.semester_id)?.number ?? "—"}

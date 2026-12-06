@@ -52,17 +52,18 @@ npm run db:set-sync-secret -- --generate   # copy CRON_SECRET into .env.local an
 npm run test:sbte                          # unit tests for the scraper and sync orchestration
 ```
 
-## Automated Rev 2021 resource ingestion
+## Automated multi-revision resource ingestion (2015 / 2021 / 2026)
 
 `GET`/`POST /api/ingestion/run`, **Admin Console → Ingestion** and `npm run ingestion` discover,
-validate, deduplicate and publish Revision 2021 question papers and study notes from verified
+validate, deduplicate and publish Revision 2015 / 2021 / 2026 official SITTTR syllabi, model
+question papers, lab manuals, Revision 2021 board papers and study notes from verified
 college sources (NSS Polytechnic Pandalam, WPTC Kayamkulam, POLY PMNA). Live runs use a real
 admin session (Storage RLS) — `CRON_SECRET` may only run read-only dry-runs. See
 [`docs/RESOURCE_INGESTION.md`](docs/RESOURCE_INGESTION.md) for sources, settings, dry-run and
 idempotent test-run steps before going live.
 
 ```bash
-npm run test:ingestion                                     # 49 offline tests (pdf-lib + mocked Supabase)
+npm run test:ingestion                                     # 67 offline tests (pdf-lib + mocked Supabase)
 npm run ingestion -- --dry-run --source=nss_pandalam --limit=4
 POLYHUB_ADMIN_EMAIL=... POLYHUB_ADMIN_PASSWORD=... npm run ingestion -- --limit=2 --force
 npm run ingestion -- --check --query="Strength of Materials"

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { normalizeText, type ExamType } from "@/lib/analysis/classify";
 import { DEFAULT_BATCH_LIMIT, MAX_BATCH_LIMIT, type IngestionSourceId } from "@/lib/ingestion/config";
+import { DEFAULT_REVISION, REVISION_SCHEMES, type RevisionScheme } from "@/lib/revisions";
 
 export type IngestionMode = "auto_publish" | "review";
 
@@ -36,6 +37,11 @@ export function parseIngestionSettings(rows: { key: string; value: unknown }[] |
 
 export type ResourceKind = "paper" | "material" | "important_question";
 
+/** Resolves the claimed revision of a candidate (legacy college sources default to Rev 2021). */
+export function candidateRevision(candidate: { revision?: RevisionScheme | null; hint?: { revision?: RevisionScheme | null } }): RevisionScheme {
+  return candidate.revision ?? candidate.hint?.revision ?? DEFAULT_REVISION;
+}
+
 export function resourceKindForMaterialType(materialType: string): ResourceKind {
   if (materialType === "question_paper") return "paper";
   if (materialType === "important_questions") return "important_question";
@@ -48,8 +54,14 @@ export type IngestionCandidate = {
   indexUrl: string;
   fileName: string;
   sourceLabel: string;
+  /** SBTE curriculum revision this candidate was listed under (verified against PDF content). */
+  revision?: RevisionScheme | null;
+  /** Official SITTTR origin URL for mirrored official curriculum PDFs. */
+  officialSourceUrl?: string | null;
   hint: {
+    revision?: RevisionScheme | null;
     branchCode?: string | null;
+    branchCodes?: string[] | null;
     subjectCode?: string | null;
     materialType?: string | null;
     examType?: ExamType | null;
@@ -61,14 +73,18 @@ export type IngestionCandidate = {
 };
 
 export const ingestionCandidateSchema = z.object({
-  source: z.enum(["nss_pandalam", "wptc_kayamkulam", "polypmna_notes"]),
+  source: z.enum(["nss_pandalam", "wptc_kayamkulam", "polypmna_notes", "sitttr_official"]),
   sourceUrl: z.string().url().max(1000),
   indexUrl: z.string().url().max(1000),
   fileName: z.string().min(1).max(240),
   sourceLabel: z.string().max(240).default(""),
+  revision: z.enum(REVISION_SCHEMES).nullish(),
+  officialSourceUrl: z.string().url().max(1000).nullish(),
   hint: z
     .object({
+      revision: z.enum(REVISION_SCHEMES).nullish(),
       branchCode: z.string().max(12).nullish(),
+      branchCodes: z.array(z.string().max(12)).max(8).nullish(),
       subjectCode: z.string().max(16).nullish(),
       materialType: z.string().max(40).nullish(),
       examType: z.enum(["regular", "supplementary", "improvement", "model"]).nullish(),
@@ -108,6 +124,8 @@ export const INGESTIBLE_MATERIAL_TYPES = [
   "important_questions",
   "reference_material",
   "exam_preparation",
+  "syllabus",
+  "lab_manual",
   "question_paper",
 ] as const;
 
@@ -119,11 +137,14 @@ export function isIngestibleMaterialType(value: string): value is IngestibleMate
 
 export type VerifiedResource = {
   kind: ResourceKind;
+  revision: RevisionScheme;
+  officialSourceUrl: string | null;
   materialType: IngestibleMaterialType;
   title: string;
   description: string;
   courseId: string;
   branchId: string | null;
+  applicableBranchIds: string[] | null;
   semesterId: string;
   subjectId: string;
   subjectCode: string;
@@ -163,11 +184,14 @@ export type ProcessedItemResult = {
 
 export const verifiedResourceSchema = z.object({
   kind: z.enum(["paper", "material", "important_question"]),
+  revision: z.enum(REVISION_SCHEMES).default(DEFAULT_REVISION),
+  officialSourceUrl: z.string().url().max(1000).nullable().default(null),
   materialType: z.enum(INGESTIBLE_MATERIAL_TYPES),
   title: z.string().min(3).max(160),
   description: z.string().max(4000),
   courseId: z.string().uuid(),
   branchId: z.string().uuid().nullable(),
+  applicableBranchIds: z.array(z.string().uuid()).min(2).max(8).nullable().default(null),
   semesterId: z.string().uuid(),
   subjectId: z.string().uuid(),
   subjectCode: z.string().min(2).max(16),
@@ -265,6 +289,8 @@ export type IngestionRunRecord = {
 export type IngestionQueueItem = {
   id: string;
   ingestion_source: string;
+  revision: RevisionScheme;
+  official_source_url: string | null;
   source_url: string;
   source_index_url: string | null;
   source_label: string | null;
