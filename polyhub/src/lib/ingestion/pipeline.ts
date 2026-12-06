@@ -46,7 +46,7 @@ import {
 } from "@/lib/revisions";
 import { verifyCandidateDocument } from "@/lib/ingestion/verify";
 
-export const INGESTION_PARSER_VERSION = "2026-12-06.5";
+export const INGESTION_PARSER_VERSION = "2026-12-06.6";
 export const TARGET_BRANCH_CODES = new Set(["CT", "ME", "EE", "EC", "CE"]);
 
 export interface IngestionSupabaseClient {
@@ -654,7 +654,15 @@ export async function executeResourceIngestion(options: ExecuteIngestionOptions)
       p_candidates: chunk,
       p_limit: limit,
       p_dry_run: dryRun,
-      p_force: force,
+      // CRITICAL: `force` above only bypasses scheduled-run cooldown/kill-switch.
+      // SQL `p_force: true` resets EVERY rediscovered 'quarantined'/'failed' row back
+      // to 'discovered' (keeping its original created_at). Because all manifest rows
+      // share one transaction created_at and the queue orders by (created_at, source_url),
+      // the first N quarantined URLs pin the head of the queue forever (0 published,
+      // remaining frozen) and bypass the failed attempts<3 cap. Always pass false here;
+      // transient 'failed' rows (<3 attempts) are already retried by SQL, and deliberate
+      // quarantine retries go through admin_allow_resource_ingestion (audited, per item).
+      p_force: false,
       p_sync_secret: syncSecret,
       p_source: source,
       p_revision: revision,

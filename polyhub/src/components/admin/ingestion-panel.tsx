@@ -13,21 +13,21 @@ import { Field, Input, Select } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { INGESTION_SOURCES, INGESTION_SOURCE_IDS, MAX_BATCH_LIMIT, type IngestionSourceId } from "@/lib/ingestion/config";
 import {
+  MAX_BATCHES_PER_STEP,
+  buildExhaustiveSteps,
+  countEligibleRetryableItems,
+  detectExternalRunOverlap,
+  evaluateExhaustiveCompletion,
+  type StepProgress,
+} from "@/lib/ingestion/exhaustive";
+import {
   INGESTION_SETTING_KEYS,
   type IngestionExclusion,
   type IngestionMode,
   type IngestionRunRecord,
   type ProcessedItemResult,
 } from "@/lib/ingestion/shared";
-import {
-  MIRRORED_DIPLOMA_REVISIONS,
-  NOTES_REVISIONS,
-  REVISION_SCHEMES,
-  REVISION_SCHEME_META,
-  revisionTitle,
-  type MirroredDiplomaRevision,
-  type RevisionScheme,
-} from "@/lib/revisions";
+import { REVISION_SCHEMES, REVISION_SCHEME_META, revisionTitle, type RevisionScheme } from "@/lib/revisions";
 import { createClient } from "@/lib/supabase/client";
 import type { AppRole } from "@/lib/types";
 import { formatBytes, formatDateTime, friendlyError, timeAgo } from "@/lib/utils";
@@ -80,6 +80,7 @@ type StatusPayload = {
 
 type RunResponse = {
   status: string;
+  runId?: string | null;
   message?: string;
   mode?: IngestionMode;
   dryRun?: boolean;
@@ -102,55 +103,7 @@ type RunResponse = {
 };
 
 
-export type ExhaustiveStep = {
-  id: string;
-  label: string;
-  source: IngestionSourceId;
-  revision: RevisionScheme;
-  kind: "mirrored" | "board_papers";
-};
-
-/**
- * Ordered per-(source, revision) steps so every batch discovers from exactly one
- * manifest/index instead of re-crawling WPTC's 10s robots-delay subpages while
- * draining SITTTR / POLY PMNA queues. 2019 (Part-Time P) intentionally has no
- * separate manifest: full-time Rev 2015 PDFs are never relabelled as Part-Time.
- */
-export const EXHAUSTIVE_MIRROR_STEPS: ExhaustiveStep[] = [
-  ...MIRRORED_DIPLOMA_REVISIONS.map(
-    (rev): ExhaustiveStep => ({
-      id: `sitttr-${rev}`,
-      label: `SITTTR official syllabi, model papers & lab manuals · Rev ${rev}`,
-      source: "sitttr_official",
-      revision: rev,
-      kind: "mirrored",
-    }),
-  ),
-  ...NOTES_REVISIONS.map(
-    (rev): ExhaustiveStep => ({
-      id: `notes-${rev}`,
-      label: `POLY PMNA study notes · Rev ${rev}`,
-      source: "polypmna_notes",
-      revision: rev as MirroredDiplomaRevision,
-      kind: "mirrored",
-    }),
-  ),
-  {
-    id: "nss-2021",
-    label: "NSS Polytechnic Pandalam board papers · Rev 2021",
-    source: "nss_pandalam",
-    revision: "2021",
-    kind: "board_papers",
-  },
-];
-
-export const WPTC_STEP: ExhaustiveStep = {
-  id: "wptc-2021",
-  label: "WPTC Kayamkulam board papers · Rev 2021 (10s robots crawl delay)",
-  source: "wptc_kayamkulam",
-  revision: "2021",
-  kind: "board_papers",
-};
+export { EXHAUSTIVE_MIRROR_STEPS, WPTC_STEP, type ExhaustiveStep } from "@/lib/ingestion/exhaustive";
 
 type ExhaustiveTotals = {
   batches: number;
@@ -199,7 +152,9 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
   const [exhaustiveTotals, setExhaustiveTotals] = useState<ExhaustiveTotals | null>(null);
   const [exhaustiveLog, setExhaustiveLog] = useState<ExhaustiveLogLine[]>([]);
   const [exhaustiveDone, setExhaustiveDone] = useState(false);
+  const [exhaustiveIncomplete, setExhaustiveIncomplete] = useState<string | null>(null);
   const stopExhaustiveRef = useRef(false);
+  const exhaustiveRunningRef = useRef(false);
 
   const applyStatus = useCallback((data: unknown, rpcError: { code?: string; message: string } | null) => {
     setLoading(false);
@@ -219,9 +174,10 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
     setLimit((current) => (current === 4 && payload.batch_size ? payload.batch_size : current));
   }, []);
 
-  const refreshStatus = useCallback(async () => {
+  const refreshStatus = useCallback(async (): Promise<StatusPayload | null> => {
     const { data, error: rpcError } = await createClient().rpc("resource_ingestion_status");
     applyStatus(data, rpcError);
+    return rpcError ? null : (data as unknown as StatusPayload);
   }, [applyStatus]);
 
   useEffect(() => {
@@ -248,6 +204,7 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
   }
 
   async function runExhaustiveSync() {
+    if (exhaustiveRunningRef.current) return;
     if (status?.mode !== "auto_publish") {
       setError("Exhaustive sync publishes directly to the library. Switch ingestion mode to Auto-publish first (or use single batches in Review mode).");
       return;
@@ -255,22 +212,46 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
     const ok = window.confirm(
       "Run exhaustive live sync using your admin session?\n\n" +
         "1. Syncs live SBTE Kerala notifications.\n" +
-        "2. Drains SITTTR Rev 2015, 2021 & 2026 (syllabi, model papers, lab manuals), POLY PMNA Rev 2021 & 2026 notes, and NSS Rev 2021 board papers in batches of up to 8 PDFs until every queue is empty.\n" +
-        "3. Quarantines any mismatched/legacy/scanned PDF without publishing it, deduplicates by SHA-256 + revision + subject, and revalidates all library pages.\n\n" +
+        "2. Drains SITTTR Rev 2015, 2021 & 2026 (syllabi, model papers, lab manuals), POLY PMNA Rev 2021 & 2026 notes, and NSS Rev 2021 board papers in batches of up to 8 PDFs until every queue is verified empty.\n" +
+        "3. Quarantines any mismatched/legacy/scanned PDF once (never retried automatically) and deduplicates by SHA-256 + revision + subject.\n" +
+        "4. Run in ONE browser tab only — single-batch controls are locked while this runs, and sync auto-pauses if another session starts a run.\n\n" +
         "Keep this tab open (~20-35 minutes). You can press Stop at any time; already-published items are never duplicated on resume.",
     );
     if (!ok) return;
 
+    exhaustiveRunningRef.current = true;
     stopExhaustiveRef.current = false;
     setExhaustiveRunning(true);
     setExhaustiveDone(false);
+    setExhaustiveIncomplete(null);
     setError(null);
     setLastResult(null);
     setExhaustiveLog([]);
     const totals: ExhaustiveTotals = { batches: 0, published: 0, queued: 0, duplicate: 0, quarantined: 0, failed: 0 };
     setExhaustiveTotals({ ...totals });
     const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+    const sessionStartedAtMs = Date.now();
+    const ownRunIds = new Set<string>();
+    const priorRunIds = new Set((status?.runs ?? []).map((r) => r.id));
+    const steps = buildExhaustiveSteps(includeWptc);
+    const progress: Record<string, StepProgress> = {};
     let aborted = false;
+    let abortReason = "";
+
+    const checkOverlap = (fresh: StatusPayload | null): boolean => {
+      const conflict = detectExternalRunOverlap({
+        runs: fresh?.runs ?? [],
+        ownRunIds,
+        priorRunIds,
+        sessionStartedAtMs,
+      });
+      if (!conflict) return false;
+      abortReason = `Another ingestion run (${conflict.status}, started ${timeAgo(conflict.started_at)}) committed outside this tab — paused automatically to prevent overlapping batches. Close other admin/CLI syncs, then press Resume exhaustive sync.`;
+      appendExhaustiveLog(`  ⚠ ${abortReason}`, "err");
+      aborted = true;
+      stopExhaustiveRef.current = true;
+      return true;
+    };
 
     try {
       // Phase 0: SBTE notifications (same admin session; table RPC, no Storage write).
@@ -294,14 +275,15 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
       }
       appendExhaustiveLog("Rev 2019 (Part-Time P): 186 catalog subjects active; no separate Part-Time manifest exists — full-time Rev 2015 files are never relabelled.");
 
-      const steps = includeWptc ? [...EXHAUSTIVE_MIRROR_STEPS, WPTC_STEP] : EXHAUSTIVE_MIRROR_STEPS;
       for (let s = 0; s < steps.length; s += 1) {
         if (stopExhaustiveRef.current) break;
         const step = steps[s];
+        progress[step.id] = { remaining: null, drained: false };
         appendExhaustiveLog(`[${s + 1}/${steps.length}] ${step.label}`);
         let idleBatches = 0;
+        let completedBatches = 0;
 
-        for (let batch = 1; batch <= 250; batch += 1) {
+        for (let batch = 1; batch <= MAX_BATCHES_PER_STEP; batch += 1) {
           if (stopExhaustiveRef.current) break;
           let data: RunResponse | null = null;
           let lastErr = "";
@@ -335,11 +317,17 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
           }
 
           if (!data) {
-            appendExhaustiveLog(`Step paused after repeated errors: ${lastErr}. Fix the issue and press Exhaustive sync again to resume (published rows are skipped).`, "err");
-            setError(`Exhaustive sync paused during ${step.label}: ${lastErr}`);
+            abortReason = `Exhaustive sync paused during ${step.label}: ${lastErr}`;
+            appendExhaustiveLog(`Step paused after repeated errors: ${lastErr}. Fix the issue and press Resume exhaustive sync to continue (published rows are skipped).`, "err");
+            setError(abortReason);
             aborted = true;
             break;
           }
+
+          completedBatches = batch;
+          if (data.runId) ownRunIds.add(data.runId);
+          const stepRemaining = data.remaining ?? null;
+          progress[step.id] = { remaining: stepRemaining, drained: stepRemaining === 0 };
 
           totals.batches += 1;
           totals.published += data.inserted ?? 0;
@@ -351,41 +339,102 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
 
           const examined = (data.inserted ?? 0) + (data.queued ?? 0) + (data.duplicate ?? 0) + (data.quarantined ?? 0) + (data.excluded ?? 0) + (data.failed ?? 0);
           appendExhaustiveLog(
-            `  batch ${batch}: +${data.inserted ?? 0} published · ${data.duplicate ?? 0} dup · ${(data.quarantined ?? 0) + (data.failed ?? 0)} quarantined · ${data.remaining ?? 0} remaining (${Math.round((data.durationMs ?? 0) / 1000)}s)`,
+            `  batch ${batch}: +${data.inserted ?? 0} published · ${data.duplicate ?? 0} dup · ${data.quarantined ?? 0} newly quarantined · ${data.failed ?? 0} failed · ${stepRemaining ?? "?"} remaining (${Math.round((data.durationMs ?? 0) / 1000)}s)`,
           );
 
-          if (totals.batches % 4 === 0) await refreshStatus();
+          // Refresh every batch so dashboard counters stay live AND any run committed
+          // by a second tab / CLI / cron during our download phase pauses this loop.
+          if (checkOverlap(await refreshStatus())) break;
 
-          if (!data.discovered || (data.remaining ?? 0) === 0) {
-            appendExhaustiveLog(`  ✓ ${step.label} complete.`);
+          if (stepRemaining === 0) {
+            appendExhaustiveLog(`  ✓ ${step.label} drained (remaining = 0).`);
             break;
           }
           idleBatches = examined === 0 ? idleBatches + 1 : 0;
           if (idleBatches >= 2) {
-            appendExhaustiveLog(`  No further progress on ${step.label} (${data.remaining} still queued); moving on so other revisions can finish. Re-run to retry transient failures.`, "warn");
+            appendExhaustiveLog(`  ⚠ No progress for 2 batches on ${step.label} (${stepRemaining ?? "?"} still queued); moving on so other queues can drain. This step stays marked INCOMPLETE.`, "warn");
             break;
           }
           await sleep(1_000);
         }
+
+        if (!aborted && !stopExhaustiveRef.current && !progress[step.id].drained && completedBatches >= MAX_BATCHES_PER_STEP) {
+          appendExhaustiveLog(`  ⚠ Reached ${MAX_BATCHES_PER_STEP}-batch safety cap on ${step.label} (${progress[step.id].remaining ?? "?"} remaining); press Resume exhaustive sync after this pass to continue.`, "warn");
+        }
         if (aborted || stopExhaustiveRef.current) break;
       }
     } finally {
+      // Independent read-only verification of every eligible queue row in Postgres.
+      // Never report "Complete" from optimistic batch arithmetic alone.
+      let eligibleTotal: number | null = null;
+      let eligibleByStep: Record<string, number> = {};
+      try {
+        const { data: retryRows, error: retryError } = await createClient()
+          .from("resource_ingestion_items")
+          .select("ingestion_source, revision")
+          .or("status.eq.discovered,and(status.eq.failed,attempts.lt.3)")
+          .limit(5000);
+        if (!retryError) {
+          const eligible = countEligibleRetryableItems(retryRows ?? [], steps);
+          eligibleTotal = eligible.total;
+          eligibleByStep = eligible.byStep;
+        }
+      } catch {
+        // Leave eligibleTotal = null -> completion stays false until verified.
+      }
+
+      const latest = await refreshStatus();
+      if (!aborted && !stopExhaustiveRef.current) checkOverlap(latest);
+
+      const stoppedByUser = stopExhaustiveRef.current && !aborted;
+      const completion = evaluateExhaustiveCompletion({
+        steps,
+        progress,
+        eligiblePending: eligibleTotal,
+        aborted,
+        stopped: stopExhaustiveRef.current,
+      });
+
+      exhaustiveRunningRef.current = false;
       setExhaustiveRunning(false);
-      setExhaustiveDone(!aborted && !stopExhaustiveRef.current);
-      await refreshStatus();
+      setExhaustiveDone(completion.complete);
       onDone();
       router.refresh();
-      if (!aborted && !stopExhaustiveRef.current) {
+
+      if (completion.complete) {
+        setExhaustiveIncomplete(null);
+        appendExhaustiveLog(`✓ All ${steps.length} eligible queues independently verified EMPTY (0 retryable PDFs remaining).`);
         toast({
-          title: "Exhaustive sync complete",
-          description: `${totals.published} published · ${totals.duplicate} duplicates skipped · ${totals.quarantined + totals.failed} quarantined across ${totals.batches} batches. Library caches revalidated.`,
+          title: "Exhaustive sync complete — all eligible queues verified empty",
+          description: `${totals.published} published · ${totals.duplicate} duplicates skipped · ${totals.quarantined + totals.failed} quarantine events across ${totals.batches} batches. Library caches revalidated.`,
           variant: "success",
+        });
+      } else {
+        const remainingText =
+          eligibleTotal !== null ? `${eligibleTotal} eligible PDF(s) still queued` : `${completion.trackedRemaining}+ PDF(s) still queued (final count unverified)`;
+        const backlogByStep = steps
+          .filter((step) => (eligibleByStep[step.id] ?? 0) > 0)
+          .map((step) => `${step.id}: ${eligibleByStep[step.id]}`)
+          .join(" · ");
+        const reason = aborted
+          ? abortReason || "Sync paused after an error."
+          : stoppedByUser
+            ? "Stopped by user after the current batch."
+            : `Unfinished queues: ${completion.unfinishedStepIds.join(", ")}.`;
+        const summary = `${reason} ${remainingText}${backlogByStep ? ` (${backlogByStep})` : ""}. Completed work is preserved — press Resume exhaustive sync to continue.`;
+        setExhaustiveIncomplete(summary);
+        appendExhaustiveLog(`■ Sync NOT complete: ${summary}`, "warn");
+        toast({
+          title: stoppedByUser ? "Exhaustive sync stopped (queues not empty)" : "Exhaustive sync incomplete",
+          description: summary,
+          variant: aborted ? "error" : "default",
         });
       }
     }
   }
 
   async function callRun(dryRun: boolean) {
+    if (exhaustiveRunningRef.current) return;
     if (!dryRun && status?.mode === "auto_publish") {
       const ok = window.confirm(
         `Run a live batch of up to ${limit} verified PDFs${revision === "all" ? "" : ` for ${revisionTitle(revision)}`}? Documents that pass revision-scheme, course-code and title checks will be published immediately. Run a dry run first if unsure.`,
@@ -536,8 +585,11 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
                 <h3 className="text-sm font-semibold text-ink">Exhaustive production sync (all revisions)</h3>
                 {exhaustiveDone && (
                   <Badge variant="success">
-                    <CheckCircle2 className="h-3 w-3" /> Complete
+                    <CheckCircle2 className="h-3 w-3" /> Verified empty
                   </Badge>
+                )}
+                {!exhaustiveDone && exhaustiveIncomplete && !exhaustiveRunning && (
+                  <Badge variant="warning">Queues not empty</Badge>
                 )}
               </div>
               <p className="mt-1 text-xs leading-relaxed text-muted">
@@ -545,6 +597,7 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
                 SITTTR Rev 2015 / 2021 / 2026, POLY PMNA Rev 2021 / 2026 and NSS Rev 2021 queues to completion in
                 8-PDF batches (&lt;60s each on Vercel Hobby), revalidating /materials, /question-papers,
                 /important-questions, /notifications and global search after every batch. Safe to stop &amp; resume.
+                Run in one browser tab only; quarantined PDFs are skipped automatically and never reset by normal batches.
               </p>
               <label className="mt-2 inline-flex items-center gap-2 text-xs text-muted">
                 <input
@@ -576,7 +629,9 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
                 <span><strong className="text-ink">{exhaustiveTotals.batches}</strong> batches</span>
                 <span><strong className="text-success">{exhaustiveTotals.published}</strong> published</span>
                 <span><strong className="text-ink">{exhaustiveTotals.duplicate}</strong> duplicates skipped</span>
-                <span><strong className="text-warning">{exhaustiveTotals.quarantined + exhaustiveTotals.failed}</strong> quarantined</span>
+                <span title="Item outcomes across batches in this session; unique quarantined PDFs are shown in the Quarantined card above.">
+                  <strong className="text-warning">{exhaustiveTotals.quarantined + exhaustiveTotals.failed}</strong> quarantine events
+                </span>
                 {exhaustiveRunning && <Spinner className="text-brand" />}
               </div>
               <div
@@ -593,6 +648,11 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
                 ))}
               </div>
             </div>
+          )}
+          {!exhaustiveRunning && exhaustiveIncomplete && (
+            <Alert variant="warning" title="Exhaustive sync not complete">
+              {exhaustiveIncomplete}
+            </Alert>
           )}
         </div>
 
@@ -667,13 +727,13 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
             <Button
               type="button"
               variant="secondary"
-              disabled={busy !== null}
+              disabled={busy !== null || exhaustiveRunning}
               onClick={() => void callRun(true)}
             >
               {busy === "preview" ? <Spinner /> : <FileSearch className="h-4 w-4" />}
               Preview (dry run)
             </Button>
-            <Button type="button" disabled={busy !== null} onClick={() => void callRun(false)}>
+            <Button type="button" disabled={busy !== null || exhaustiveRunning} onClick={() => void callRun(false)}>
               {busy === "run" ? <Spinner /> : <Play className="h-4 w-4" />}
               Run batch
             </Button>
