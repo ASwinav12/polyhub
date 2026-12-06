@@ -42,6 +42,8 @@ export type PoliteFetcherOptions = {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   timeoutMs?: number;
+  /** Optional read-only token used exclusively for api.github.com requests. */
+  githubToken?: string;
 };
 
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -122,6 +124,7 @@ export class PoliteFetcher {
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
   private readonly timeoutMs: number;
+  private readonly githubToken: string | null;
   private readonly lastRequestByHost = new Map<string, number>();
 
   constructor(options: PoliteFetcherOptions = {}) {
@@ -130,6 +133,7 @@ export class PoliteFetcher {
     this.sleep = options.sleep ?? defaultSleep;
     this.now = options.now ?? (() => Date.now());
     this.timeoutMs = options.timeoutMs ?? INGESTION_FETCH_TIMEOUT_MS;
+    this.githubToken = options.githubToken?.trim() || process.env.GITHUB_TOKEN?.trim() || null;
   }
 
   private async waitForHost(url: string) {
@@ -168,6 +172,12 @@ export class PoliteFetcher {
             Accept: accept,
             "Accept-Language": "en-IN,en;q=0.9",
             ...extraHeaders,
+            // Optional read-only GitHub token raises api.github.com quota from
+            // 60/hr (shared Vercel NAT IP) to 5,000/hr. NEVER sent to any other
+            // host, and recomputed per hop so redirects cannot leak it.
+            ...(this.githubToken && new URL(currentUrl).hostname.toLowerCase() === "api.github.com"
+              ? { Authorization: `Bearer ${this.githubToken}` }
+              : {}),
           },
         });
       } catch (error) {
