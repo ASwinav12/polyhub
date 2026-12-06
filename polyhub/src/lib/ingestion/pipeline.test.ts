@@ -282,7 +282,7 @@ describe("executeResourceIngestion", () => {
     assert.equal(state.uploads.size, 2);
     assert.equal(revalidated, 1);
     for (const key of state.uploads.keys()) {
-      assert.match(key, /^materials\/2026\/[0-9a-f-]{36}\.pdf$/);
+      assert.match(key, /^materials\/2021\/2026\/[0-9a-f-]{36}\.pdf$/);
     }
 
     const second = await runOnce();

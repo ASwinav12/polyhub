@@ -62,7 +62,7 @@ export const getCatalog = cache(async (): Promise<Catalog> => {
     supabase.from("semesters").select("id, number, name, course_id").eq("is_active", true).order("number"),
     supabase
       .from("subjects")
-      .select("id, code, name, course_id, branch_id, semester_id")
+      .select("id, code, name, course_id, branch_id, applicable_branch_ids, semester_id, revision")
       .eq("is_active", true)
       .order("code"),
   ]);
@@ -97,7 +97,14 @@ async function fetchResources(
   const search = p.q ? sanitizeSearch(p.q) : "";
   if (search) query = query.or(`title.ilike.%${search}%,description.ilike.%${search}%,subject_code.ilike.%${search}%`);
   if (p.course) query = query.eq("course_id", p.course);
-  if (p.branch) query = query.or(`branch_id.eq.${p.branch},branch_id.is.null`);
+  if (p.branch) {
+    // Include single-branch rows, unrestricted COMMON rows (both NULL), and
+    // 2–4-branch shared rows only when this branch is inside applicable_branch_ids.
+    query = query.or(
+      `branch_id.eq.${p.branch},and(branch_id.is.null,or(applicable_branch_ids.is.null,applicable_branch_ids.cs.{${p.branch}}))`,
+    );
+  }
+  if (p.revision) query = query.eq("revision", p.revision);
   if (p.semester) query = query.eq("semester_id", p.semester);
   if (p.subject) query = query.eq("subject_id", p.subject);
   if (extra) query = extra(query);
@@ -171,7 +178,7 @@ export async function getRelatedResources(kind: ResourceKind, subjectId: string 
 
 // -------------------------------------------------------------- videos ----
 const VIDEO_SELECT =
-  "*, subject:subjects(id, code, name), semester:semesters(id, number, name), branch:branches(id, name, code, slug)";
+  "*, subject:subjects(id, code, name, revision, applicable_branch_ids), semester:semesters(id, number, name), branch:branches(id, name, code, slug)";
 
 /**
  * Adds the submitter's display name. Anonymous visitors cannot read
@@ -350,7 +357,7 @@ export async function listMessages(groupId: string, limit = 80) {
 }
 
 export const DOUBT_SELECT =
-  "*, subject:subjects(id, code, name), semester:semesters(id, number, name), branch:branches(id, name, code, slug), author:profiles!doubt_questions_user_id_fkey(id, username, display_name), answers:doubt_answers(count)";
+  "*, subject:subjects(id, code, name, revision, applicable_branch_ids), semester:semesters(id, number, name), branch:branches(id, name, code, slug), author:profiles!doubt_questions_user_id_fkey(id, username, display_name), answers:doubt_answers(count)";
 
 type DoubtRow = Omit<DoubtQuestion, "answer_count"> & { answers: { count: number }[] | null };
 
@@ -398,7 +405,7 @@ export async function listAnswers(questionId: string) {
 
 // ----------------------------------------------------------- dashboard ----
 const SUBMISSION_SELECT =
-  "*, subject:subjects(id, code, name), semester:semesters(id, number, name), branch:branches(id, name, code, slug), course:courses(id, name, slug, short_name), author:profiles!student_submissions_user_id_fkey(id, username, display_name)";
+  "*, subject:subjects(id, code, name, revision, applicable_branch_ids), semester:semesters(id, number, name), branch:branches(id, name, code, slug), course:courses(id, name, slug, short_name), author:profiles!student_submissions_user_id_fkey(id, username, display_name)";
 
 export { SUBMISSION_SELECT };
 

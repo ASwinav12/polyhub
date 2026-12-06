@@ -5,10 +5,12 @@ import {
   IngestionSourceError,
   parseNssQuestions,
   parsePolyPmnaManifest,
+  parseSitttrManifest,
   parseWptcIndex,
   parseWptcSubpage,
   resolvePolyPmnaManifestCommit,
 } from "@/lib/ingestion/sources";
+import { BRANCH_IDS, COURSE_ID, SEM_IDS, TEST_CATALOG } from "@/lib/ingestion/testing";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const PDF_REPO_SHA = "df3ab97e170997b2e4295f9e5f0b1c01f73b5945";
@@ -177,5 +179,104 @@ describe("resolvePolyPmnaManifestCommit", () => {
         (err: unknown) => err instanceof IngestionSourceError && err.code === "invalid_manifest",
       );
     }
+  });
+});
+
+describe("parseSitttrManifest — department aliases and shared scopes", () => {
+  const doc = (courseCode: string, department: string | null, sha: string) => ({
+    revision: "2015",
+    status: "published",
+    documentType: "syllabus",
+    courseCode,
+    department,
+    bytes: 120_000,
+    sha256: sha,
+    pdfUrl: `https://raw.githubusercontent.com/nandurpm/poly-pmna-pdf-files/main/sitttr/revision-2015/syllabus/general/${courseCode}.pdf`,
+    sourceUrl: `https://sitttrkerala.ac.in/${courseCode}.pdf`,
+  });
+
+  it("maps SITTTR 'Electrical Electronics Engineering' (no '&') to EE", () => {
+    const parsed = parseSitttrManifest(
+      {
+        revision: "2015",
+        documents: [doc("3033-fundamentals-of-ac-systems", "Electrical Electronics Engineering", "b".repeat(64))],
+      },
+      "2015",
+      {
+        catalog: {
+          ...TEST_CATALOG,
+          subjects: [
+            {
+              id: "sub-3033",
+              code: "3033",
+              name: "Fundamentals of AC Systems",
+              course_id: COURSE_ID,
+              branch_id: BRANCH_IDS.EE,
+              semester_id: SEM_IDS[3],
+              revision: "2015",
+            },
+          ],
+        },
+        courseId: COURSE_ID,
+        targetBranchCodes: new Set(["CT", "CE", "ME", "EC", "EE"]),
+        pdfRepoCommit: SHA,
+        indexUrl: "https://api.github.com/x",
+        minExpectedCandidates: 1,
+      },
+    );
+    assert.equal(parsed.candidates.length, 1);
+    assert.equal(parsed.candidates[0].hint.branchCode, "EE");
+    assert.equal(parsed.candidates[0].hint.branchCodes, null);
+  });
+
+  it("distinguishes CE-only 4009 from [EC, EE] shared 4009 and never treats scoped rows as COMMON", () => {
+    const parsed = parseSitttrManifest(
+      {
+        revision: "2015",
+        documents: [
+          doc("4009-c-4009", "Civil Engineering", "c".repeat(64)),
+          doc("4009-mini-project", "Electronics and Communication Engineering", "d".repeat(64)),
+          doc("4009-mini-project", "Electrical Electronics Engineering", "d".repeat(64)),
+        ],
+      },
+      "2015",
+      {
+        catalog: {
+          ...TEST_CATALOG,
+          subjects: [
+            {
+              id: "sub-4009-ce",
+              code: "4009",
+              name: "Survey Lab II",
+              course_id: COURSE_ID,
+              branch_id: BRANCH_IDS.CE,
+              semester_id: SEM_IDS[4],
+              revision: "2015",
+            },
+            {
+              id: "sub-4009-shared",
+              code: "4009",
+              name: "Mini Project",
+              course_id: COURSE_ID,
+              branch_id: null,
+              applicable_branch_ids: [BRANCH_IDS.EC, BRANCH_IDS.EE],
+              semester_id: SEM_IDS[4],
+              revision: "2015",
+            },
+          ],
+        },
+        courseId: COURSE_ID,
+        targetBranchCodes: new Set(["CT", "CE", "ME", "EC", "EE"]),
+        pdfRepoCommit: SHA,
+        indexUrl: "https://api.github.com/x",
+        minExpectedCandidates: 1,
+      },
+    );
+    assert.equal(parsed.candidates.length, 2);
+    const ce = parsed.candidates.find((c) => c.expectedSha256 === "c".repeat(64))!;
+    const shared = parsed.candidates.find((c) => c.expectedSha256 === "d".repeat(64))!;
+    assert.equal(ce.hint.branchCode, "CE");
+    assert.equal(shared.hint.branchCode, null);
+    assert.deepEqual([...(shared.hint.branchCodes ?? [])].sort(), ["EC", "EE"]);
   });
 });

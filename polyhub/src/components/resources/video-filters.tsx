@@ -40,7 +40,7 @@ export function VideoFilters({
         (s) =>
           s.course_id === courseId &&
           (!params.semester || s.semester_id === params.semester) &&
-          (!params.branch || s.branch_id === params.branch || s.branch_id === null),
+          (!params.branch || s.branch_id === params.branch || (s.branch_id === null && (!s.applicable_branch_ids || s.applicable_branch_ids.includes(params.branch)))),
       ),
     [catalog.subjects, courseId, params.semester, params.branch],
   );

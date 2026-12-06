@@ -6,6 +6,7 @@ import { ShareButton } from "@/components/resources/share-button";
 import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { EXAM_TYPE_LABELS, MATERIAL_TYPE_LABELS, RESOURCE_ROUTES, type ResourceKind } from "@/lib/constants";
+import { branchScopeLabel, revisionBadgeLabel, revisionTitle } from "@/lib/revisions";
 import type { ImportantQuestion, Material, Paper } from "@/lib/types";
 import { formatCount, formatDate } from "@/lib/utils";
 
@@ -31,12 +32,22 @@ export function ResourceCard({
 }) {
   const href = `${RESOURCE_ROUTES[kind].detail}/${resource.id}`;
   const typeLabel = resourceTypeLabel(kind, resource);
+  const rev = revisionBadgeLabel(resource.revision);
+  const scope = branchScopeLabel(resource, resource.course?.branches ?? []);
+  const scopedCodes = scope.startsWith("Shared: ") ? scope.slice(8) : null;
 
   return (
     <InteractiveCard className="group flex h-full flex-col">
       <div className="flex flex-1 flex-col p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Badge variant="brand">{typeLabel}</Badge>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant="brand">{typeLabel}</Badge>
+            {rev && (
+              <Badge variant="neutral" title={revisionTitle(resource.revision)}>
+                {rev}
+              </Badge>
+            )}
+          </div>
           {resource.is_verified && (
             <Badge variant="success">
               <ShieldCheck className="h-3 w-3" /> Verified
@@ -58,7 +69,9 @@ export function ResourceCard({
             <Badge variant="mono">{resource.subject_code}</Badge>
           ) : null}
           {resource.semester && <Badge variant="mono">SEM {resource.semester.number}</Badge>}
-          <Badge variant="mono">{resource.branch ? resource.branch.code : "COMMON"}</Badge>
+          <Badge variant="mono" title={scope} className={scopedCodes ? "border-brand/25 bg-brand/5 text-ink" : undefined}>
+            {resource.branch ? resource.branch.code : scopedCodes ? `SHARED · ${scopedCodes}` : "COMMON"}
+          </Badge>
           {kind === "paper" && <Badge variant="mono">{(resource as Paper).exam_year}</Badge>}
         </div>
 

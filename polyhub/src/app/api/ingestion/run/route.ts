@@ -5,6 +5,7 @@ import { INGESTION_SOURCE_IDS, MAX_BATCH_LIMIT } from "@/lib/ingestion/config";
 import { executeResourceIngestion, type IngestionSupabaseClient } from "@/lib/ingestion/pipeline";
 import { authorizeSyncRequest, type SyncSupabaseClient } from "@/lib/sbte/sync";
 import { createServerSupabase } from "@/lib/supabase/server";
+import { REVISION_SCHEMES, parseRevisionScheme, type RevisionScheme } from "@/lib/revisions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +15,7 @@ const runBodySchema = z.object({
   dryRun: z.boolean().optional(),
   force: z.boolean().optional(),
   source: z.enum(INGESTION_SOURCE_IDS).nullish(),
+  revision: z.enum(REVISION_SCHEMES).nullish(),
   limit: z.number().int().min(1).max(MAX_BATCH_LIMIT).optional(),
 });
 
@@ -40,7 +42,13 @@ function revalidateLibraryPages() {
 
 async function handle(
   request: Request,
-  input: { dryRun?: boolean; force?: boolean; source?: (typeof INGESTION_SOURCE_IDS)[number] | null; limit?: number },
+  input: {
+    dryRun?: boolean;
+    force?: boolean;
+    source?: (typeof INGESTION_SOURCE_IDS)[number] | null;
+    revision?: RevisionScheme | null;
+    limit?: number;
+  },
 ) {
   const serverClient = await createServerSupabase();
   const supabase = serverClient as unknown as SyncSupabaseClient & IngestionSupabaseClient;
@@ -63,6 +71,7 @@ async function handle(
     dryRun: input.dryRun ?? false,
     force: input.force ?? caller.kind === "admin",
     source: input.source ?? null,
+    revision: input.revision ?? null,
     limit: input.limit,
     triggerSource,
     revalidate: revalidateLibraryPages,
@@ -80,11 +89,13 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const rawSource = searchParams.get("source");
   const source = INGESTION_SOURCE_IDS.find((id) => id === rawSource) ?? null;
+  const revision = parseRevisionScheme(searchParams.get("revision"));
   const rawLimit = Number(searchParams.get("limit"));
   return handle(request, {
     dryRun: searchParams.get("dryRun") === "1" || searchParams.get("dryRun") === "true",
     force: searchParams.get("force") === "1",
     source,
+    revision,
     limit: Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(MAX_BATCH_LIMIT, rawLimit) : undefined,
   });
 }

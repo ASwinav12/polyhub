@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Spinner } from "@/components/ui/feedback";
 import { EXAM_TYPES, LIBRARY_TYPES, MATERIAL_TYPE_LABELS, SORT_OPTIONS, academicYearOptions } from "@/lib/constants";
+import { REVISION_SCHEMES, REVISION_SCHEME_META, branchScopeMatches, parseRevisionScheme } from "@/lib/revisions";
 import { buildQuery } from "@/lib/search-params";
 import type { Catalog, ResourceListParams } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -46,9 +47,10 @@ export function ResourceFilters({
         (s) =>
           s.course_id === courseId &&
           (!params.semester || s.semester_id === params.semester) &&
-          (!params.branch || s.branch_id === params.branch || s.branch_id === null),
+          (!params.revision || s.revision === params.revision) &&
+          branchScopeMatches(s, params.branch),
       ),
-    [catalog.subjects, courseId, params.semester, params.branch],
+    [catalog.subjects, courseId, params.semester, params.branch, params.revision],
   );
 
   const years = useMemo(() => academicYearOptions(6), []);
@@ -63,6 +65,7 @@ export function ResourceFilters({
       router.push(
         buildQuery(pathname, {
           q: merged.q,
+          revision: merged.revision,
           course: merged.course,
           branch: merged.branch,
           semester: merged.semester,
@@ -86,7 +89,7 @@ export function ResourceFilters({
   }, [search]);
 
   const hasFilters = Boolean(
-    params.q || params.branch || params.semester || params.subject || params.type || params.year || params.examType,
+    params.q || params.revision || params.branch || params.semester || params.subject || params.type || params.year || params.examType,
   );
 
   return (
@@ -136,6 +139,23 @@ export function ResourceFilters({
             </Select>
           </Field>
         )}
+
+        <Field label="Revision scheme" htmlFor="filter-revision">
+          <Select
+            id="filter-revision"
+            value={params.revision ?? ""}
+            onChange={(event) =>
+              apply({ revision: parseRevisionScheme(event.target.value) ?? undefined, subject: undefined })
+            }
+          >
+            <option value="">All revisions</option>
+            {REVISION_SCHEMES.map((scheme) => (
+              <option key={scheme} value={scheme}>
+                {REVISION_SCHEME_META[scheme].label}
+              </option>
+            ))}
+          </Select>
+        </Field>
 
         <Field label="Branch" htmlFor="filter-branch">
           <Select
@@ -270,6 +290,7 @@ export function ResourceFilters({
               setSearch("");
               apply({
                 q: undefined,
+                revision: undefined,
                 branch: undefined,
                 semester: undefined,
                 subject: undefined,

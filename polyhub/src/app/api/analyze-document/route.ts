@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { extractPdfText } from "@/lib/analysis/extract-text";
 import { classifyDocument } from "@/lib/analysis/classify";
+import { DEFAULT_REVISION, detectExplicitRevisionMarkers, parseRevisionScheme } from "@/lib/revisions";
 import { MAX_FILE_SIZE_BYTES } from "@/lib/constants";
 
 export const runtime = "nodejs";
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
     supabase.from("courses").select("id, name, slug").eq("is_active", true),
     supabase.from("branches").select("id, name, code, course_id").eq("is_active", true),
     supabase.from("semesters").select("id, number, course_id").eq("is_active", true),
-    supabase.from("subjects").select("id, code, name, course_id, branch_id, semester_id").eq("is_active", true),
+    supabase.from("subjects").select("id, code, name, course_id, branch_id, applicable_branch_ids, semester_id, revision").eq("is_active", true),
     supabase.rpc("check_duplicate_hash", { p_hash: fileHash }),
   ]);
 
@@ -74,7 +75,10 @@ export async function POST(request: Request) {
     courses: courses.data ?? [],
     branches: branches.data ?? [],
     semesters: semesters.data ?? [],
-    subjects: subjects.data ?? [],
+    subjects: (subjects.data ?? []).map((s) => ({
+      ...s,
+      revision: parseRevisionScheme(s.revision) ?? DEFAULT_REVISION,
+    })),
   };
   const resolvedCourseId = catalog.courses.some((course) => course.id === courseId)
     ? courseId
@@ -85,6 +89,7 @@ export async function POST(request: Request) {
     fileName: file.name,
     catalog,
     courseId: resolvedCourseId,
+    revision: detectExplicitRevisionMarkers(extracted.text.slice(0, 1500))[0]?.revision ?? DEFAULT_REVISION,
   });
 
   const counts = (duplicate.data ?? {}) as { own_matches?: number; other_matches?: number; published_matches?: number };

@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { RESOURCE_ROUTES, type ResourceKind } from "@/lib/constants";
 import { INGESTION_SOURCES, isIngestionSourceId } from "@/lib/ingestion/config";
+import { branchScopeLabel, revisionTitle } from "@/lib/revisions";
 import type { ImportantQuestion, Material, Paper } from "@/lib/types";
 import { formatBytes, formatCount, formatDate, publicFileUrl } from "@/lib/utils";
 
@@ -36,6 +37,12 @@ export function ResourceDetail({
     .replace(/^-|-$/g, "")
     .slice(0, 80);
   const typeLabel = resourceTypeLabel(kind, resource);
+  const scopeLabel = branchScopeLabel(resource, resource.course?.branches ?? []);
+  const scopeBadge = resource.branch
+    ? resource.branch.code
+    : scopeLabel.startsWith("Shared: ")
+      ? `SHARED · ${scopeLabel.slice(8)}`
+      : "COMMON";
 
   const facts = [
     {
@@ -45,7 +52,15 @@ export function ResourceDetail({
         : (resource.subject_code ?? "Not specified"),
     },
     { label: "Course", value: resource.course?.name ?? "—" },
-    { label: "Branch", value: resource.branch ? `${resource.branch.name} (${resource.branch.code})` : "Common to all branches" },
+    { label: "Revision", value: revisionTitle(resource.revision) },
+    {
+      label: resource.applicable_branch_ids?.length ? "Applicable branches" : "Branch",
+      value: resource.branch
+        ? `${resource.branch.name} (${resource.branch.code})`
+        : scopeLabel === "All branches"
+          ? "Common to all branches"
+          : scopeLabel.replace("Shared: ", "Shared across "),
+    },
     { label: "Semester", value: resource.semester ? `Semester ${resource.semester.number}` : "—" },
     ...(paper
       ? [
@@ -89,7 +104,10 @@ export function ResourceDetail({
               <Badge variant="mono">{resource.subject_code}</Badge>
             ) : null}
             {resource.semester && <Badge variant="mono">SEM {resource.semester.number}</Badge>}
-            {resource.branch ? <Badge variant="mono">{resource.branch.code}</Badge> : <Badge variant="mono">COMMON</Badge>}
+            <Badge variant="neutral">{revisionTitle(resource.revision)}</Badge>
+            <Badge variant="mono" title={scopeLabel}>
+              {scopeBadge}
+            </Badge>
           </div>
 
           <h1 className="mt-4 text-2xl font-bold tracking-tight text-ink sm:text-3xl">{resource.title}</h1>
@@ -192,7 +210,7 @@ export function ResourceDetail({
                       ? INGESTION_SOURCES[resource.ingestion_source].institution
                       : (resource.contributor_name ?? "a verified educational source")}
                   </strong>
-                  , checked for Revision 2021 syllabus match, PDF integrity and duplicates, and published by PolyHub
+                  , checked against the {revisionTitle(resource.revision)} syllabus, PDF integrity and duplicates, and published by PolyHub
                   moderation.
                 </p>
                 {resource.synced_at && <p className="text-xs">Source synced {formatDate(resource.synced_at)}.</p>}

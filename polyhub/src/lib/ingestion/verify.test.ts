@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildDedupKey, parseIngestionSettings, type IngestionCandidate } from "@/lib/ingestion/shared";
 import { verifyCandidateDocument } from "@/lib/ingestion/verify";
+import type { CatalogLite } from "@/lib/analysis/classify";
 import {
   BOARD_1001_SUPP_NOV2022,
   BOARD_3021_REG_APR2024,
@@ -11,6 +12,8 @@ import {
   HANDBOOK_3132,
   MODEL_4043_SET1,
   SUBJECT_IDS,
+  BRANCH_IDS,
+  SEM_IDS,
   TEST_CATALOG,
   WPTC_TYPO_4141_ACTUALLY_4041,
 } from "@/lib/ingestion/testing";
@@ -256,5 +259,255 @@ describe("buildDedupKey + parseIngestionSettings", () => {
       ]),
       { enabled: false, mode: "review", cooldownMinutes: 1440, batchSize: 8 },
     );
+  });
+});
+
+describe("verifyCandidateDocument — multi-revision (2015 / 2021 / 2026) + shared scopes", () => {
+  const PINNED_SITTTR = `https://raw.githubusercontent.com/nandurpm/poly-pmna-pdf-files/230ee9d3656f4705a3ac62ce7b13f3ac5ce2847e/sitttr/`;
+  const catalogWith = (subjects: CatalogLite["subjects"]): CatalogLite => ({
+    ...TEST_CATALOG,
+    subjects: [...TEST_CATALOG.subjects.map((s) => ({ ...s, revision: "2021" as const })), ...subjects],
+  });
+
+  function sitttr(revision: "2015" | "2021" | "2026", code: string, materialType: "syllabus" | "question_paper", extra: Partial<IngestionCandidate["hint"]> = {}) {
+    return candidate({
+      source: "sitttr_official",
+      sourceUrl: `${PINNED_SITTTR}revision-${revision}/${materialType === "syllabus" ? "syllabus" : "model-question-papers"}/general/${code}.pdf`,
+      indexUrl: "https://api.github.com/repos/nandurpm/poly-pmna-pdf-files/contents/manifests/sitttr.json",
+      fileName: `${code}-rev${revision}-${materialType === "syllabus" ? "syllabus" : "model-question-paper"}.pdf`,
+      expectedSha256: "e".repeat(64),
+      hint: {
+        revision,
+        subjectCode: code,
+        materialType,
+        ...(materialType === "question_paper" ? { examType: "model" as const } : {}),
+        ...extra,
+      },
+    });
+  }
+
+  it("accepts 2015 'TITLE : ...' lab syllabi without TIME SCHEDULE (List of Experiments / CREDITS)", () => {
+    const catalog = catalogWith([
+      {
+        id: "sub-3049",
+        code: "3049",
+        name: "Analogue Communication Lab",
+        course_id: COURSE_ID,
+        branch_id: BRANCH_IDS.EC,
+        semester_id: SEM_IDS[3],
+        revision: "2015",
+      },
+    ]);
+    const text = `COURSE TITLE : ANALOG COMMUNICATION LAB COURSE CODE : 3049 COURSE CATEGORY : B
+PERIODS/WEEK : 5 PERIODS/SEMESTER : 75 /3 CREDITS : 3
+List of Experiments
+On completion of the course the student will be able:
+1. To setup active filters LPF, HPF and BPF`;
+    const res = verifyCandidateDocument({
+      candidate: sitttr("2015", "3049", "syllabus", { branchCode: "EC" }),
+      text,
+      pageCount: 2,
+      catalog,
+      courseId: COURSE_ID,
+    });
+    assert.equal(res.ok, true);
+    if (res.ok) {
+      assert.equal(res.resource.revision, "2015");
+      assert.equal(res.resource.subjectId, "sub-3049");
+    }
+  });
+
+  it("accepts 2015 'WORK SHOP PRACTICE IV' Roman-numeral title + GENERAL INFORMATION layout", () => {
+    const catalog = catalogWith([
+      {
+        id: "sub-4029",
+        code: "4029",
+        name: "Workshop Practice IV Mini Project",
+        course_id: COURSE_ID,
+        branch_id: BRANCH_IDS.ME,
+        semester_id: SEM_IDS[4],
+        revision: "2015",
+      },
+    ]);
+    const text = `COURSE TITLE : WORK SHOP PRACTICE - IV & MINI PROJECT COURSE CODE : 4029 COURSE CATEGORY : A
+PERIODS/ WEEK : 6 PERIODS/ SEMESTER : 90 CREDIT : 5
+GENERAL INFORMATION: Same as for Semester-III. Student should work 35 periods for completing mini project.`;
+    const res = verifyCandidateDocument({
+      candidate: sitttr("2015", "4029", "syllabus", { branchCode: "ME" }),
+      text,
+      pageCount: 2,
+      catalog,
+      courseId: COURSE_ID,
+    });
+    assert.equal(res.ok, true);
+  });
+
+  it("accepts 2021 syllabi with blank 'Course Code : Course Title:' header when title matches 100%", () => {
+    const catalog = catalogWith([
+      {
+        id: "sub-2002",
+        code: "2002",
+        name: "Mathematics II",
+        course_id: COURSE_ID,
+        branch_id: null,
+        semester_id: SEM_IDS[2],
+        revision: "2021",
+      },
+    ]);
+    const text = `Program : Diploma in Engineering and Technology Course Code : Course Title: Mathematics II
+Semester : 2 Credits: 4 Course Category: Basic Science
+Course Objectives: To give a comprehensive coverage at an introductory level to Determinants and Matrices.`;
+    const res = verifyCandidateDocument({
+      candidate: sitttr("2021", "2002", "syllabus"),
+      text,
+      pageCount: 3,
+      catalog,
+      courseId: COURSE_ID,
+    });
+    assert.equal(res.ok, true);
+  });
+
+  it("does not mistake a 2015 syllabus feedback note '(revision 2010)' for a legacy TED (10) paper", () => {
+    const catalog = catalogWith([
+      {
+        id: "sub-4023",
+        code: "4023",
+        name: "Metallurgy Machine Tools",
+        course_id: COURSE_ID,
+        branch_id: BRANCH_IDS.ME,
+        semester_id: SEM_IDS[4],
+        revision: "2015",
+      },
+    ]);
+    const text = `COURSE TITLE : METALLURGY AND MACHINE TOOLS COURSE CODE : 4023 COURSE CATEGORY : B
+PERIODS/ WEEK : 5 PERIODS/ SEMESTER : 75 CREDITS : 4 TIME SCHEDULE MODULE TOPIC PERIODS TOTAL 75
+Remarks based on feedback from students, faculty, industry (revision 2010): COURSE OUTCOME : 1 Understand the structure of metals.`;
+    const res = verifyCandidateDocument({
+      candidate: sitttr("2015", "4023", "syllabus", { branchCode: "ME" }),
+      text,
+      pageCount: 3,
+      catalog,
+      courseId: COURSE_ID,
+    });
+    assert.equal(res.ok, true);
+  });
+
+  it("accepts hinted code '6009' printed as '6009a' when title matches", () => {
+    const catalog = catalogWith([
+      {
+        id: "sub-6009",
+        code: "6009",
+        name: "Project Work and Seminar",
+        course_id: COURSE_ID,
+        branch_id: BRANCH_IDS.CT,
+        semester_id: SEM_IDS[6],
+        revision: "2015",
+      },
+    ]);
+    const text = `COURSE TITLE : PROJECT WORK AND SEMINAR COURSE CODE : 6009a COURSE CATEGORY : A
+PERIODS/ WEEK : 6 CREDITS : 5 GUIDELINES: Project work and seminar assessment.`;
+    const res = verifyCandidateDocument({
+      candidate: sitttr("2015", "6009", "syllabus", { branchCode: "CT" }),
+      text,
+      pageCount: 2,
+      catalog,
+      courseId: COURSE_ID,
+    });
+    assert.equal(res.ok, true);
+  });
+
+  it("confirms unmarked hash-pinned SITTTR model papers by 75-mark (2021) / 100-mark (2015) layout incl. 'M ax.Marks'", () => {
+    const catalog = catalogWith([
+      ...TEST_CATALOG.subjects
+        .filter((s) => s.code === "3021")
+        .map((s) => ({ ...s, id: "sub-3021-2015", revision: "2015" as const })),
+    ]);
+    const text2021 = `MODEL QUESTION PAPER Programme name: Mechanical Engineering Semester :3
+Course code: 3021 Course name: Strength of Materials Time : 3 Hour s M ax.Marks : 75
+1. Answer all the following questions (9 x 1 = 9 Marks)`;
+    const res21 = verifyCandidateDocument({
+      candidate: sitttr("2021", "3021", "question_paper", { branchCode: "ME" }),
+      text: text2021,
+      pageCount: 3,
+      catalog,
+      courseId: COURSE_ID,
+    });
+    assert.equal(res21.ok, true);
+    if (res21.ok) assert.equal(res21.resource.examYear, 2021);
+
+    const text2015 = `MODEL QUESTION PAPER Programme name: Mechanical Engineering Semester :3
+Course code: 3021 Course name: Strength of Materials Time : 3 Hours Maximum Marks : 100
+PART - A Answer all questions`;
+    const res15 = verifyCandidateDocument({
+      candidate: sitttr("2015", "3021", "question_paper", { branchCode: "ME" }),
+      text: text2015,
+      pageCount: 3,
+      catalog,
+      courseId: COURSE_ID,
+    });
+    assert.equal(res15.ok, true);
+    if (res15.ok) assert.equal(res15.resource.examYear, 2015);
+  });
+
+  it("refuses legacy TED (10) / Revision 2010 papers even when listed under 2015 or 2021 codes", () => {
+    const catalog = catalogWith([]);
+    for (const rev of ["2015", "2021"] as const) {
+      const text = `TED (10) 4009 Reg: No. [Revision - 2010]
+Fifth Semester Diploma Examination - Model Question Paper ARCHITECTURAL DRAWING - III
+Maximum Marks: 100 Time: 3 hours`;
+      const res = verifyCandidateDocument({
+        candidate: sitttr(rev, "4009", "question_paper", { branchCode: "CE" }),
+        text,
+        pageCount: 2,
+        catalog,
+        courseId: COURSE_ID,
+      });
+      assert.equal(res.ok, false);
+      if (!res.ok) {
+        assert.equal(res.code, "wrong_revision");
+        assert.match(res.message, /Revision 2010/);
+      }
+    }
+  });
+
+  it("propagates exact applicable_branch_ids for 2-4-branch shared subjects and refuses out-of-scope branches", () => {
+    const sharedIds = [BRANCH_IDS.CE, BRANCH_IDS.EC, BRANCH_IDS.EE, BRANCH_IDS.ME];
+    const catalog = catalogWith([
+      {
+        id: "sub-4009-21",
+        code: "4009",
+        name: "Mini Project",
+        course_id: COURSE_ID,
+        branch_id: null,
+        applicable_branch_ids: sharedIds,
+        semester_id: SEM_IDS[4],
+        revision: "2021",
+      },
+    ]);
+    const text = `Program : Diploma in Engineering and Technology Course Code : 4009 Course Title: Mini Project
+Semester : 4 Credits: 3 Course Category: Program Core
+Course Objectives: To apply theoretical knowledge in a mini project.`;
+    const ok = verifyCandidateDocument({
+      candidate: sitttr("2021", "4009", "syllabus", { branchCode: null, branchCodes: ["CE", "EC", "EE", "ME"] }),
+      text,
+      pageCount: 2,
+      catalog,
+      courseId: COURSE_ID,
+    });
+    assert.equal(ok.ok, true);
+    if (ok.ok) {
+      assert.equal(ok.resource.branchId, null);
+      assert.deepEqual(ok.resource.applicableBranchIds, sharedIds);
+      assert.match(ok.resource.description, /CE, EC, EE, ME/);
+    }
+
+    const leaked = verifyCandidateDocument({
+      candidate: sitttr("2021", "4009", "syllabus", { branchCode: "CT" }),
+      text,
+      pageCount: 2,
+      catalog,
+      courseId: COURSE_ID,
+    });
+    assert.equal(leaked.ok, false);
   });
 });

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpen, FileQuestion, HelpCircle, Loader2, Megaphone, Search, Star, Video, X } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
+import { REVISION_SCHEMES, parseRevisionScheme, revisionBadgeLabel, type RevisionScheme } from "@/lib/revisions";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +17,7 @@ type SearchResult = {
   semester_number: number | null;
   branch_name: string | null;
   url: string;
+  revision?: string | null;
 };
 
 const KIND_META: Record<string, { label: string; icon: typeof BookOpen }> = {
@@ -34,6 +36,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
+  const [revision, setRevision] = useState<RevisionScheme | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -61,6 +64,10 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
     setLoading(false);
     onClose();
   };
+
+  const visibleResults = revision
+    ? results.filter((r) => (parseRevisionScheme(r.revision) ?? "2021") === revision)
+    : results;
 
   const changeQuery = (value: string) => {
     setQuery(value);
@@ -98,14 +105,40 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
         )}
       </div>
 
+      <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by revision">
+        <button
+          type="button"
+          onClick={() => setRevision(null)}
+          className={cn(
+            "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+            revision === null ? "border-brand/40 bg-brand/10 text-brand" : "border-line text-muted hover:text-ink",
+          )}
+        >
+          All revisions
+        </button>
+        {REVISION_SCHEMES.map((rev) => (
+          <button
+            key={rev}
+            type="button"
+            onClick={() => setRevision(revision === rev ? null : rev)}
+            className={cn(
+              "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+              revision === rev ? "border-brand/40 bg-brand/10 text-brand" : "border-line text-muted hover:text-ink",
+            )}
+          >
+            {revisionBadgeLabel(rev)}
+          </button>
+        ))}
+      </div>
+
       <div className="mt-4">
         {query.trim().length < 2 ? (
           <p className="py-8 text-center text-sm text-muted">Type at least two characters to search.</p>
-        ) : !loading && results.length === 0 ? (
+        ) : !loading && visibleResults.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted">No results for “{query.trim()}”.</p>
         ) : (
           <ul className="divide-y divide-line">
-            {results.map((result) => {
+            {visibleResults.map((result) => {
               const meta = KIND_META[result.kind] ?? KIND_META.material;
               const Icon = meta.icon;
               return (
@@ -119,7 +152,14 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
                       <Icon className="h-4 w-4" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-ink">{result.title}</span>
+                      <span className="flex items-center gap-2">
+                        <span className="truncate text-sm font-medium text-ink">{result.title}</span>
+                        {revisionBadgeLabel(result.revision) && (
+                          <span className="shrink-0 rounded-full border border-line bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted">
+                            {revisionBadgeLabel(result.revision)}
+                          </span>
+                        )}
+                      </span>
                       <span className="mt-0.5 block truncate text-xs text-muted">
                         {meta.label}
                         {result.subject_code ? ` · ${result.subject_code}` : ""}
