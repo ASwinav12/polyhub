@@ -17,7 +17,8 @@
     "test:admin": "node --experimental-test-module-mocks --import tsx --test src/lib/admin-tabs.test.ts",
     "test:ingestion": "tsx --test src/lib/analysis/*.test.ts src/lib/auth-errors.test.ts src/lib/ingestion/*.test.ts src/lib/revisions.test.ts",
     "qa": "node scripts/qa/run.mjs",
-    "test:auth": "tsx --test src/lib/auth-errors.test.ts"
+    "test:auth": "tsx --test src/lib/auth-errors.test.ts",
+    "test:clipboard": "tsx --test src/lib/clipboard.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

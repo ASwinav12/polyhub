@@ -2,6 +2,7 @@
 
 import { Share2 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 
 export function ShareButton({ title, showLabel = false }: { title: string; showLabel?: boolean }) {
@@ -17,12 +18,16 @@ export function ShareButton({ title, showLabel = false }: { title: string; showL
         // The user dismissed the share sheet; fall through to copying.
       }
     }
-    try {
-      await navigator.clipboard.writeText(url);
-      toast({ title: "Link copied", description: "Share it with your classmates.", variant: "success" });
-    } catch {
-      toast({ title: "Could not copy the link", description: "Copy the address from your browser instead.", variant: "error" });
+    const result = await copyTextToClipboard(url);
+    if (result === "unavailable") {
+      toast({
+        title: "Copying is unavailable",
+        description: `Copy the address from your browser instead: ${url}`,
+        variant: "error",
+      });
+      return;
     }
+    toast({ title: "Link copied", description: "Share it with your classmates.", variant: "success" });
   }
 
   return (
