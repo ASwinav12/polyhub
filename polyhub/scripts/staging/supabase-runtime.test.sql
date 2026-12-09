@@ -155,7 +155,7 @@ begin
   end if;
 
   v_response := staging_validation.request(
-    'POST', '/auth/v1/token?type=password', null,
+    'POST', '/auth/v1/token?grant_type=password', null,
     jsonb_build_object('email', p_email, 'password', v_password)
   );
   if v_response.status <> 200 then
@@ -223,7 +223,7 @@ begin
     jsonb_build_object('http_status', v_response.status)
   );
 
-  v_response := staging_validation.request('POST', '/auth/v1/token?type=password', null, jsonb_build_object('email', v_email, 'password', v_password));
+  v_response := staging_validation.request('POST', '/auth/v1/token?grant_type=password', null, jsonb_build_object('email', v_email, 'password', v_password));
   perform staging_validation.record(
     'auth.unconfirmed_login_denied',
     v_response.status = 400 and v_response.content like '%email_not_confirmed%',
