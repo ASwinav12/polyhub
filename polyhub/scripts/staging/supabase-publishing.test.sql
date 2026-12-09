@@ -203,6 +203,9 @@ begin
 
   -- Student uploads remain pending until a different administrator approves.
   v_submission_id := gen_random_uuid();
+  perform set_config('request.jwt.claim.sub', v_student_a::text, true);
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  execute 'set local role authenticated';
   insert into public.student_submissions(
     id,user_id,title,material_type,course_id,branch_id,semester_id,subject_id,
     file_path,file_name,file_size,mime_type,file_hash
@@ -211,6 +214,7 @@ begin
     v_student_a::text||'/'||v_submission_id::text||'.pdf','student-approval.pdf',1024,'application/pdf',
     encode(extensions.digest(gen_random_uuid()::text,'sha256'),'hex')
   );
+  execute 'reset role';
   v_public_path := '2021/2021/' || gen_random_uuid()::text || '.pdf';
   insert into storage.objects(bucket_id,name,metadata) values ('materials',v_public_path,'{"size":1024}'::jsonb);
 
@@ -240,6 +244,9 @@ begin
 
   -- Administrator self-approval is rejected; another administrator may approve.
   v_submission_id := gen_random_uuid();
+  perform set_config('request.jwt.claim.sub', v_super::text, true);
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  execute 'set local role authenticated';
   insert into public.student_submissions(
     id,user_id,title,material_type,course_id,branch_id,semester_id,subject_id,
     file_path,file_name,file_size,mime_type,file_hash
@@ -248,6 +255,7 @@ begin
     v_super::text||'/'||v_submission_id::text||'.pdf','admin-self-approval.pdf',1024,'application/pdf',
     encode(extensions.digest(gen_random_uuid()::text,'sha256'),'hex')
   );
+  execute 'reset role';
   v_public_path := '2021/2021/' || gen_random_uuid()::text || '.pdf';
   insert into storage.objects(bucket_id,name,metadata) values ('materials',v_public_path,'{"size":1024}'::jsonb);
   v_rejected := false;
@@ -276,6 +284,9 @@ begin
 
   -- Rejection creates no public resource.
   v_submission_id := gen_random_uuid();
+  perform set_config('request.jwt.claim.sub', v_student_b::text, true);
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  execute 'set local role authenticated';
   insert into public.student_submissions(
     id,user_id,title,material_type,course_id,branch_id,semester_id,subject_id,
     file_path,file_name,file_size,mime_type,file_hash
@@ -284,6 +295,7 @@ begin
     v_student_b::text||'/'||v_submission_id::text||'.pdf','student-rejection.pdf',1024,'application/pdf',
     encode(extensions.digest(gen_random_uuid()::text,'sha256'),'hex')
   );
+  execute 'reset role';
   perform set_config('request.jwt.claim.sub', v_mod::text, true);
   perform set_config('request.jwt.claim.role', 'authenticated', true);
   execute 'set local role authenticated';
