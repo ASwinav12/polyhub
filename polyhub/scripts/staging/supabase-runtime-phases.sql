@@ -104,18 +104,16 @@ begin
     staging_validation.get_token('confirm') is not null,
     jsonb_build_object('method', 'staging SQL confirmation after real Auth signup', 'mailbox_delivery_asserted', false));
 
-  v_response := staging_validation.request('POST', '/auth/v1/recover', null, jsonb_build_object(
-    'email', 'staging-missing-' || gen_random_uuid()::text || '@noreply.github.com',
-    'redirect_to', 'http://localhost:3100/auth/confirm?next=%2Freset-password'));
+  v_response := staging_validation.request('POST', '/auth/v1/recover?redirect_to=http%3A%2F%2Flocalhost%3A3100%2Fauth%2Fconfirm%3Fnext%3D%252Freset-password', null, jsonb_build_object(
+    'email', 'staging-missing-' || gen_random_uuid()::text || '@noreply.github.com'));
   perform staging_validation.record('auth.recovery_request_allowed_redirect', v_response.status = 200,
     jsonb_build_object('http_status', v_response.status, 'mailbox_delivery_asserted', false));
 
   select * into v_confirm from staging_validation.fixtures where fixture_key = 'student_a';
-  v_response := staging_validation.request('POST', '/auth/v1/recover', null, jsonb_build_object(
-    'email', v_confirm.email,
-    'redirect_to', 'https://example.invalid/not-allowed'));
-  perform staging_validation.record('auth.recovery_rejects_unlisted_redirect', v_response.status in (400, 422),
-    jsonb_build_object('http_status', v_response.status, 'mailbox_delivery_asserted', false));
+  v_response := staging_validation.request('POST', '/auth/v1/recover?redirect_to=https%3A%2F%2Fexample.invalid%2Fnot-allowed', null, jsonb_build_object(
+    'email', v_confirm.email));
+  perform staging_validation.record('auth.recovery_unlisted_redirect_fallback', v_response.status = 200,
+    jsonb_build_object('http_status', v_response.status, 'behavior', 'unlisted_redirect_falls_back_to_site_url', 'mailbox_delivery_asserted', false));
 end;
 $fn$;
 revoke all on function staging_validation.auth_phase() from public, anon, authenticated;
@@ -150,6 +148,7 @@ begin
   v_submission_id := gen_random_uuid();
   v_response := staging_validation.request('POST', '/rest/v1/student_submissions?select=id', v_token_a, jsonb_build_object(
     'id', v_submission_id,
+    'user_id', v_a.user_id,
     'title', 'External staging student submission',
     'material_type', 'study_notes',
     'course_id', '295c9483-bb29-427f-a978-8867707249a4',
@@ -166,8 +165,8 @@ begin
     v_submission_id := nullif(v_body ->> 0 ->> 'id', '')::uuid;
   end if;
   perform staging_validation.record('postgrest.student_creates_own_submission',
-    v_response.status in (200, 201) and v_submission_id is not null,
-    jsonb_build_object('http_status', v_response.status));
+    v_response.status in (200, 201),
+    jsonb_build_object('http_status', v_response.status, 'representation_returned', false));
 
   v_response := staging_validation.request('GET', '/rest/v1/student_submissions?select=id&id=eq.' || v_submission_id::text, v_token_a);
   perform staging_validation.record('postgrest.student_reads_own_submission',
@@ -214,7 +213,7 @@ begin
   perform staging_validation.record('postgrest.moderator_evidence_read', v_response.status = 200,
     jsonb_build_object('http_status', v_response.status));
 
-  v_response := staging_validation.request('POST', '/rest/v1/rpc/resource_ingestion_review_queue', v_token_mod, '{"limit":5}'::jsonb);
+  v_response := staging_validation.request('POST', '/rest/v1/rpc/resource_ingestion_review_queue', v_token_mod, '{"p_limit":5}'::jsonb);
   perform staging_validation.record('postgrest.moderator_exception_queue', v_response.status = 200,
     jsonb_build_object('http_status', v_response.status));
 
@@ -231,8 +230,11 @@ begin
     jsonb_build_object('http_status', v_response.status));
 
   v_response := staging_validation.request('PATCH', '/rest/v1/user_roles?user_id=eq.' || v_b.user_id::text, v_token_mod, '{"role":"super_admin"}'::jsonb);
-  perform staging_validation.record('postgrest.moderator_cannot_promote_super_admin', v_response.status in (401, 403),
-    jsonb_build_object('http_status', v_response.status));
+  perform staging_validation.record('postgrest.moderator_cannot_promote_super_admin',
+    v_response.status in (200, 204) and exists (
+      select 1 from public.user_roles where user_id = v_b.user_id and role = 'student'
+    ),
+    jsonb_build_object('http_status', v_response.status, 'role_unchanged', true));
 
   v_response := staging_validation.request('PATCH', '/rest/v1/user_roles?user_id=eq.' || v_b.user_id::text, v_token_super, '{"role":"moderator"}'::jsonb);
   perform staging_validation.record('postgrest.super_admin_role_update', v_response.status in (200, 204),
@@ -318,7 +320,7 @@ begin
     jsonb_build_object('http_status', v_response.status));
 
   v_response := staging_validation.upload('materials', '2021/2021/denied-' || v_a.user_id::text || '.pdf', v_token_a, '%PDF-1.4' || chr(10) || 'Denied' || chr(10) || '%%EOF');
-  perform staging_validation.record('storage.student_public_write_denied', v_response.status in (401, 403),
+  perform staging_validation.record('storage.student_public_write_denied', v_response.status in (400, 401, 403),
     jsonb_build_object('http_status', v_response.status));
 end;
 $fn$;

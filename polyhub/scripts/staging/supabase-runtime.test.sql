@@ -24,7 +24,7 @@ set search_path = ''
 as $fn$
 begin
   insert into staging_validation.results(check_name, passed, details, created_at)
-  values (p_name, p_passed, coalesce(p_details, '{}'::jsonb), now())
+  values (p_name, coalesce(p_passed, false), coalesce(p_details, '{}'::jsonb), now())
   on conflict (check_name) do update
     set passed = excluded.passed,
         details = excluded.details,
@@ -231,9 +231,8 @@ begin
 
   -- Recovery request acceptance uses a nonexistent address so no mail is sent.
   -- The existing-user request validates redirect allowlisting before delivery.
-  v_response := staging_validation.request('POST', '/auth/v1/recover', null, jsonb_build_object(
-    'email', 'staging-missing-' || gen_random_uuid()::text || '@noreply.github.com',
-    'redirect_to', 'http://localhost:3100/auth/confirm?next=%2Freset-password'
+  v_response := staging_validation.request('POST', '/auth/v1/recover?redirect_to=http%3A%2F%2Flocalhost%3A3100%2Fauth%2Fconfirm%3Fnext%3D%252Freset-password', null, jsonb_build_object(
+    'email', 'staging-missing-' || gen_random_uuid()::text || '@noreply.github.com'
   ));
   perform staging_validation.record(
     'auth.recovery_request_allowed_redirect',
@@ -241,14 +240,13 @@ begin
     jsonb_build_object('http_status', v_response.status, 'mailbox_delivery_asserted', false)
   );
 
-  v_response := staging_validation.request('POST', '/auth/v1/recover', null, jsonb_build_object(
-    'email', v_email_a,
-    'redirect_to', 'https://example.invalid/not-allowed'
+  v_response := staging_validation.request('POST', '/auth/v1/recover?redirect_to=https%3A%2F%2Fexample.invalid%2Fnot-allowed', null, jsonb_build_object(
+    'email', v_email_a
   ));
   perform staging_validation.record(
-    'auth.recovery_rejects_unlisted_redirect',
-    v_response.status in (400, 422),
-    jsonb_build_object('http_status', v_response.status, 'mailbox_delivery_asserted', false)
+    'auth.recovery_unlisted_redirect_fallback',
+    v_response.status = 200,
+    jsonb_build_object('http_status', v_response.status, 'behavior', 'unlisted_redirect_falls_back_to_site_url', 'mailbox_delivery_asserted', false)
   );
 
   -- Anonymous PostgREST read and denied write.

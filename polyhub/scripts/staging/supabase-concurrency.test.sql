@@ -14,7 +14,7 @@ begin
   if pg_try_advisory_xact_lock(hashtext('polyhub:resource_ingestion')) then
     insert into staging_validation.lock_marker(id, started_at) values (1, now())
     on conflict (id) do update set started_at = excluded.started_at;
-    perform pg_sleep(4);
+    perform pg_sleep(45);
     delete from staging_validation.lock_marker where id = 1;
   end if;
 end;
