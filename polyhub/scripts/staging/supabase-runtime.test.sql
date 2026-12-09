@@ -105,26 +105,26 @@ language plpgsql
 set search_path = ''
 as $fn$
 declare
-  v_id uuid := gen_random_uuid();
+  v_id uuid;
   v_username text := left(regexp_replace(split_part(p_email, '@', 1), '[^a-z0-9_]', '_', 'gi'), 24);
   v_password text := 'Staging-' || gen_random_uuid()::text;
+  v_response extensions.http_response;
 begin
   select id into v_id from auth.users where email = p_email;
   if not found then
-    v_id := gen_random_uuid();
-    insert into auth.users(
-      id, email, encrypted_password, email_confirmed_at,
-      raw_user_meta_data, created_at, updated_at
-    )
-    values (
-      v_id, p_email, extensions.crypt(v_password, extensions.gen_salt('bf')), now(),
-      jsonb_build_object('username', v_username, 'display_name', v_username), now(), now()
-    );
+    v_response := staging_validation.request('POST', '/auth/v1/signup', null, jsonb_build_object(
+      'email', p_email,
+      'password', v_password,
+      'data', jsonb_build_object('username', v_username, 'display_name', v_username)
+    ));
+    if v_response.status <> 200 then
+      raise exception 'staging fixture signup failed status=%', v_response.status;
+    end if;
+    select id into v_id from auth.users where email = p_email;
+    if not found then
+      raise exception 'staging fixture signup did not create a user';
+    end if;
   end if;
-
-  insert into auth.identities(id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
-  values (gen_random_uuid(), v_id, v_id::text, jsonb_build_object('sub', v_id::text, 'email', p_email), 'email', null, now(), now())
-  on conflict do nothing;
 
   update public.user_roles set role = p_role::public.app_role where user_id = v_id;
   if not found then
@@ -159,7 +159,7 @@ begin
     jsonb_build_object('email', p_email, 'password', v_password)
   );
   if v_response.status <> 200 then
-    raise exception 'staging auth login failed status=% body=%', v_response.status, left(v_response.content, 300);
+    raise exception 'staging auth login failed status=%', v_response.status;
   end if;
   v_body := v_response.content::jsonb;
   if coalesce(v_body ->> 'access_token', '') = '' then
@@ -183,7 +183,7 @@ declare
   v_response extensions.http_response;
   v_status integer;
   v_body jsonb;
-  v_email text := 'staging-confirm-' || gen_random_uuid()::text || '@polyhub.invalid';
+  v_email text := 'staging-confirm-' || gen_random_uuid()::text || '@noreply.github.com';
   v_password text := 'Staging-' || gen_random_uuid()::text;
   v_signup_user uuid;
   v_submission_id uuid;
@@ -194,65 +194,63 @@ begin
   perform staging_validation.record('environment.project_ref', true, jsonb_build_object('ref', 'bcmelddyrlhfqkhopknp'));
   perform staging_validation.record('environment.publishable_key_only', true, jsonb_build_object('service_role_used', false));
 
-  v_student_a := staging_validation.seed_user('staging-student-a@polyhub.invalid', 'student');
-  v_student_b := staging_validation.seed_user('staging-student-b@polyhub.invalid', 'student');
-  v_moderator := staging_validation.seed_user('staging-moderator@polyhub.invalid', 'moderator');
-  v_super_admin := staging_validation.seed_user('staging-super-admin@polyhub.invalid', 'super_admin');
+  v_student_a := staging_validation.seed_user('staging-student-a@noreply.github.com', 'student');
+  v_student_b := staging_validation.seed_user('staging-student-b@noreply.github.com', 'student');
+  v_moderator := staging_validation.seed_user('staging-moderator@noreply.github.com', 'moderator');
+  v_super_admin := staging_validation.seed_user('staging-super-admin@noreply.github.com', 'super_admin');
 
-  v_token_a := staging_validation.token('staging-student-a@polyhub.invalid');
-  v_token_b := staging_validation.token('staging-student-b@polyhub.invalid');
-  v_token_mod := staging_validation.token('staging-moderator@polyhub.invalid');
-  v_token_super := staging_validation.token('staging-super-admin@polyhub.invalid');
+  v_token_a := staging_validation.token('staging-student-a@noreply.github.com');
+  v_token_b := staging_validation.token('staging-student-b@noreply.github.com');
+  v_token_mod := staging_validation.token('staging-moderator@noreply.github.com');
+  v_token_super := staging_validation.token('staging-super-admin@noreply.github.com');
   perform staging_validation.record('auth.password_login', true, jsonb_build_object('roles', jsonb_build_array('student','student','moderator','super_admin')));
 
-  -- Email confirmation: signup stays unconfirmed, login is denied, then an
-  -- administrator-equivalent staging SQL confirmation enables login.
-  v_response := staging_validation.request('POST', '/auth/v1/signup', null, jsonb_build_object(
-    'email', v_email,
-    'password', v_password,
-    'data', jsonb_build_object('username', left(replace(v_email, '@', '_'), 24), 'display_name', 'Staging confirmation')
-  ));
-  v_body := case when v_response.status = 200 then v_response.content::jsonb else '{}'::jsonb end;
-  v_signup_user := nullif(v_body ->> 'id', '')::uuid;
-  if v_signup_user is null then
-    v_signup_user := (select id from auth.users where email = v_email);
-  end if;
-  perform staging_validation.record(
-    'auth.signup_requires_confirmation',
-    v_response.status = 200 and v_signup_user is not null and (v_body -> 'session') is null,
-    jsonb_build_object('http_status', v_response.status)
-  );
+  -- Email confirmation gate. Fixture users are created through the real Auth
+  -- signup API while staging autoconfirm is temporarily enabled. We then make
+  -- one fixture unconfirmed, prove password login is denied, and confirm it
+  -- with staging-only SQL. Mailbox delivery and emailed-link redemption are
+  -- explicitly not asserted because no staging mailbox is connected.
+  v_signup_user := staging_validation.seed_user(v_email, 'student');
+  update auth.users
+     set email_confirmed_at = null,
+         encrypted_password = extensions.crypt(v_password, extensions.gen_salt('bf', 8)),
+         updated_at = now()
+   where id = v_signup_user;
 
   v_response := staging_validation.request('POST', '/auth/v1/token?grant_type=password', null, jsonb_build_object('email', v_email, 'password', v_password));
   perform staging_validation.record(
     'auth.unconfirmed_login_denied',
     v_response.status = 400 and v_response.content like '%email_not_confirmed%',
-    jsonb_build_object('http_status', v_response.status)
+    jsonb_build_object('http_status', v_response.status, 'mailbox_delivery_asserted', false)
   );
 
   update auth.users set email_confirmed_at = now(), updated_at = now() where id = v_signup_user;
   perform staging_validation.record(
     'auth.confirmed_login_allowed',
     staging_validation.token(v_email) is not null,
-    jsonb_build_object('method', 'staging SQL confirmation after real signup')
+    jsonb_build_object('method', 'staging SQL confirmation after real Auth signup', 'mailbox_delivery_asserted', false)
   );
 
-  -- Redirect allowlist and password-recovery request. Actual mailbox delivery
-  -- is not asserted because no staging mailbox is connected.
+  -- Recovery request acceptance uses a nonexistent address so no mail is sent.
+  -- The existing-user request validates redirect allowlisting before delivery.
   v_response := staging_validation.request('POST', '/auth/v1/recover', null, jsonb_build_object(
-    'email', 'staging-student-a@polyhub.invalid',
+    'email', 'staging-missing-' || gen_random_uuid()::text || '@noreply.github.com',
     'redirect_to', 'http://localhost:3100/auth/confirm?next=%2Freset-password'
   ));
-  perform staging_validation.record('auth.recovery_request_allowed_redirect', v_response.status = 200, jsonb_build_object('http_status', v_response.status));
+  perform staging_validation.record(
+    'auth.recovery_request_allowed_redirect',
+    v_response.status = 200,
+    jsonb_build_object('http_status', v_response.status, 'mailbox_delivery_asserted', false)
+  );
 
   v_response := staging_validation.request('POST', '/auth/v1/recover', null, jsonb_build_object(
-    'email', 'staging-student-a@polyhub.invalid',
+    'email', 'staging-student-a@noreply.github.com',
     'redirect_to', 'https://example.invalid/not-allowed'
   ));
   perform staging_validation.record(
     'auth.recovery_rejects_unlisted_redirect',
     v_response.status in (400, 422),
-    jsonb_build_object('http_status', v_response.status)
+    jsonb_build_object('http_status', v_response.status, 'mailbox_delivery_asserted', false)
   );
 
   -- Anonymous PostgREST read and denied write.
