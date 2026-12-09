@@ -107,7 +107,7 @@ as $fn$
 declare
   v_id uuid := gen_random_uuid();
   v_username text := left(regexp_replace(split_part(p_email, '@', 1), '[^a-z0-9_]', '_', 'gi'), 24);
-  v_password text := 'Staging-' || gen_random_uuid()::text || gen_random_uuid()::text;
+  v_password text := 'Staging-' || gen_random_uuid()::text;
 begin
   select id into v_id from auth.users where email = p_email;
   if not found then
@@ -141,7 +141,7 @@ language plpgsql
 set search_path = ''
 as $fn$
 declare
-  v_password text := 'Staging-' || gen_random_uuid()::text || gen_random_uuid()::text;
+  v_password text := 'Staging-' || gen_random_uuid()::text;
   v_response extensions.http_response;
   v_body jsonb;
 begin
@@ -184,7 +184,7 @@ declare
   v_status integer;
   v_body jsonb;
   v_email text := 'staging-confirm-' || gen_random_uuid()::text || '@polyhub.invalid';
-  v_password text := 'Staging-' || gen_random_uuid()::text || gen_random_uuid()::text;
+  v_password text := 'Staging-' || gen_random_uuid()::text;
   v_signup_user uuid;
   v_submission_id uuid;
   v_private_path text;
