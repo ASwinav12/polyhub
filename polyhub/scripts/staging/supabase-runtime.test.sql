@@ -99,7 +99,7 @@ end;
 $fn$;
 revoke all on function staging_validation.upload(text, text, text, text) from public, anon, authenticated;
 
-create or replace function staging_validation.seed_user(p_email text, p_role text)
+create or replace function staging_validation.seed_user(p_email text, p_role text, p_password text)
 returns uuid
 language plpgsql
 set search_path = ''
@@ -107,23 +107,19 @@ as $fn$
 declare
   v_id uuid;
   v_username text := left(regexp_replace(split_part(p_email, '@', 1), '[^a-z0-9_]', '_', 'gi'), 24);
-  v_password text := 'Staging-' || gen_random_uuid()::text;
   v_response extensions.http_response;
 begin
+  v_response := staging_validation.request('POST', '/auth/v1/signup', null, jsonb_build_object(
+    'email', p_email,
+    'password', p_password,
+    'data', jsonb_build_object('username', v_username, 'display_name', v_username)
+  ));
+  if v_response.status <> 200 then
+    raise exception 'staging fixture signup failed status=%', v_response.status;
+  end if;
   select id into v_id from auth.users where email = p_email;
   if not found then
-    v_response := staging_validation.request('POST', '/auth/v1/signup', null, jsonb_build_object(
-      'email', p_email,
-      'password', v_password,
-      'data', jsonb_build_object('username', v_username, 'display_name', v_username)
-    ));
-    if v_response.status <> 200 then
-      raise exception 'staging fixture signup failed status=%', v_response.status;
-    end if;
-    select id into v_id from auth.users where email = p_email;
-    if not found then
-      raise exception 'staging fixture signup did not create a user';
-    end if;
+    raise exception 'staging fixture signup did not create a user';
   end if;
 
   update public.user_roles set role = p_role::public.app_role where user_id = v_id;
@@ -133,30 +129,20 @@ begin
   return v_id;
 end;
 $fn$;
-revoke all on function staging_validation.seed_user(text, text) from public, anon, authenticated;
+revoke all on function staging_validation.seed_user(text, text, text) from public, anon, authenticated;
 
-create or replace function staging_validation.token(p_email text)
+create or replace function staging_validation.login(p_email text, p_password text)
 returns text
 language plpgsql
 set search_path = ''
 as $fn$
 declare
-  v_password text := 'Staging-' || gen_random_uuid()::text;
   v_response extensions.http_response;
   v_body jsonb;
 begin
-  update auth.users
-     set encrypted_password = extensions.crypt(v_password, extensions.gen_salt('bf')),
-         email_confirmed_at = coalesce(email_confirmed_at, now()),
-         updated_at = now()
-   where email = p_email;
-  if not found then
-    raise exception 'staging fixture user not found: %', p_email;
-  end if;
-
   v_response := staging_validation.request(
     'POST', '/auth/v1/token?grant_type=password', null,
-    jsonb_build_object('email', p_email, 'password', v_password)
+    jsonb_build_object('email', p_email, 'password', p_password)
   );
   if v_response.status <> 200 then
     raise exception 'staging auth login failed status=%', v_response.status;
@@ -168,7 +154,7 @@ begin
   return v_body ->> 'access_token';
 end;
 $fn$;
-revoke all on function staging_validation.token(text) from public, anon, authenticated;
+revoke all on function staging_validation.login(text, text) from public, anon, authenticated;
 
 do $test$
 declare
@@ -183,7 +169,15 @@ declare
   v_response extensions.http_response;
   v_status integer;
   v_body jsonb;
+  v_email_a text := 'staging-student-a-' || gen_random_uuid()::text || '@noreply.github.com';
+  v_email_b text := 'staging-student-b-' || gen_random_uuid()::text || '@noreply.github.com';
+  v_email_mod text := 'staging-moderator-' || gen_random_uuid()::text || '@noreply.github.com';
+  v_email_super text := 'staging-super-admin-' || gen_random_uuid()::text || '@noreply.github.com';
   v_email text := 'staging-confirm-' || gen_random_uuid()::text || '@noreply.github.com';
+  v_password_a text := 'Staging-' || gen_random_uuid()::text;
+  v_password_b text := 'Staging-' || gen_random_uuid()::text;
+  v_password_mod text := 'Staging-' || gen_random_uuid()::text;
+  v_password_super text := 'Staging-' || gen_random_uuid()::text;
   v_password text := 'Staging-' || gen_random_uuid()::text;
   v_signup_user uuid;
   v_submission_id uuid;
@@ -194,15 +188,15 @@ begin
   perform staging_validation.record('environment.project_ref', true, jsonb_build_object('ref', 'bcmelddyrlhfqkhopknp'));
   perform staging_validation.record('environment.publishable_key_only', true, jsonb_build_object('service_role_used', false));
 
-  v_student_a := staging_validation.seed_user('staging-student-a@noreply.github.com', 'student');
-  v_student_b := staging_validation.seed_user('staging-student-b@noreply.github.com', 'student');
-  v_moderator := staging_validation.seed_user('staging-moderator@noreply.github.com', 'moderator');
-  v_super_admin := staging_validation.seed_user('staging-super-admin@noreply.github.com', 'super_admin');
+  v_student_a := staging_validation.seed_user(v_email_a, 'student', v_password_a);
+  v_student_b := staging_validation.seed_user(v_email_b, 'student', v_password_b);
+  v_moderator := staging_validation.seed_user(v_email_mod, 'moderator', v_password_mod);
+  v_super_admin := staging_validation.seed_user(v_email_super, 'super_admin', v_password_super);
 
-  v_token_a := staging_validation.token('staging-student-a@noreply.github.com');
-  v_token_b := staging_validation.token('staging-student-b@noreply.github.com');
-  v_token_mod := staging_validation.token('staging-moderator@noreply.github.com');
-  v_token_super := staging_validation.token('staging-super-admin@noreply.github.com');
+  v_token_a := staging_validation.login(v_email_a, v_password_a);
+  v_token_b := staging_validation.login(v_email_b, v_password_b);
+  v_token_mod := staging_validation.login(v_email_mod, v_password_mod);
+  v_token_super := staging_validation.login(v_email_super, v_password_super);
   perform staging_validation.record('auth.password_login', true, jsonb_build_object('roles', jsonb_build_array('student','student','moderator','super_admin')));
 
   -- Email confirmation gate. Fixture users are created through the real Auth
@@ -210,7 +204,7 @@ begin
   -- one fixture unconfirmed, prove password login is denied, and confirm it
   -- with staging-only SQL. Mailbox delivery and emailed-link redemption are
   -- explicitly not asserted because no staging mailbox is connected.
-  v_signup_user := staging_validation.seed_user(v_email, 'student');
+  v_signup_user := staging_validation.seed_user(v_email, 'student', v_password);
   update auth.users
      set email_confirmed_at = null,
          encrypted_password = extensions.crypt(v_password, extensions.gen_salt('bf', 8)),
@@ -227,7 +221,7 @@ begin
   update auth.users set email_confirmed_at = now(), updated_at = now() where id = v_signup_user;
   perform staging_validation.record(
     'auth.confirmed_login_allowed',
-    staging_validation.token(v_email) is not null,
+    staging_validation.login(v_email, v_password) is not null,
     jsonb_build_object('method', 'staging SQL confirmation after real Auth signup', 'mailbox_delivery_asserted', false)
   );
 
@@ -244,7 +238,7 @@ begin
   );
 
   v_response := staging_validation.request('POST', '/auth/v1/recover', null, jsonb_build_object(
-    'email', 'staging-student-a@noreply.github.com',
+    'email', v_email_a,
     'redirect_to', 'https://example.invalid/not-allowed'
   ));
   perform staging_validation.record(
@@ -361,9 +355,10 @@ begin
   perform staging_validation.record('postgrest.super_admin_role_update', v_response.status in (200, 204), jsonb_build_object('http_status', v_response.status));
   update public.user_roles set role = 'student' where user_id = v_student_b;
 
-  -- Remove the one real signup fixture; other fixture users and canaries remain
-  -- available for inspection in this isolated staging project.
-  delete from auth.users where id = v_signup_user;
+  -- Revoke fixture sessions and remove private test objects. Published-resource
+  -- canaries added by later sections remain inspectable in staging.
+  delete from storage.objects where name in (v_private_path, v_public_path);
+  delete from auth.users where id = any(array[v_student_a, v_student_b, v_moderator, v_super_admin, v_signup_user]);
 
   if exists (select 1 from staging_validation.results where passed = false) then
     raise exception 'external staging validation failed: %',
