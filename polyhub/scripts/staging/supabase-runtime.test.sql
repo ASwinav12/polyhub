@@ -156,7 +156,10 @@ end;
 $fn$;
 revoke all on function staging_validation.login(text, text) from public, anon, authenticated;
 
-do $test$
+create or replace function staging_validation.run_all() returns void
+language plpgsql
+set search_path = ''
+as $test$
 declare
   v_student_a uuid;
   v_student_b uuid;
@@ -367,5 +370,6 @@ begin
   end if;
 end;
 $test$;
+revoke all on function staging_validation.run_all() from public, anon, authenticated;
 
 select check_name, passed, details from staging_validation.results order by check_name;
