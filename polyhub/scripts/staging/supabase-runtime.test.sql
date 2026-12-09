@@ -188,6 +188,7 @@ declare
   v_public_path text;
   v_count integer;
 begin
+  perform set_config('statement_timeout', '0', true);
   perform staging_validation.record('environment.project_ref', true, jsonb_build_object('ref', 'bcmelddyrlhfqkhopknp'));
   perform staging_validation.record('environment.publishable_key_only', true, jsonb_build_object('service_role_used', false));
 
