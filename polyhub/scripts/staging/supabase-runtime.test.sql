@@ -109,16 +109,18 @@ declare
   v_username text := left(regexp_replace(split_part(p_email, '@', 1), '[^a-z0-9_]', '_', 'gi'), 24);
   v_password text := 'Staging-' || gen_random_uuid()::text || gen_random_uuid()::text;
 begin
-  insert into auth.users(
-    id, email, encrypted_password, email_confirmed_at,
-    raw_user_meta_data, created_at, updated_at
-  )
-  values (
-    v_id, p_email, extensions.crypt(v_password, extensions.gen_salt('bf')), now(),
-    jsonb_build_object('username', v_username, 'display_name', v_username), now(), now()
-  )
-  on conflict (email) do update set email = excluded.email
-  returning id into v_id;
+  select id into v_id from auth.users where email = p_email;
+  if not found then
+    v_id := gen_random_uuid();
+    insert into auth.users(
+      id, email, encrypted_password, email_confirmed_at,
+      raw_user_meta_data, created_at, updated_at
+    )
+    values (
+      v_id, p_email, extensions.crypt(v_password, extensions.gen_salt('bf')), now(),
+      jsonb_build_object('username', v_username, 'display_name', v_username), now(), now()
+    );
+  end if;
 
   insert into auth.identities(id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
   values (gen_random_uuid(), v_id, v_id::text, jsonb_build_object('sub', v_id::text, 'email', p_email), 'email', null, now(), now())
