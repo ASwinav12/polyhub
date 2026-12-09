@@ -147,14 +147,16 @@ begin
   perform staging_validation.record('postgrest.anonymous_submission_denied', v_response.status in (401, 403),
     jsonb_build_object('http_status', v_response.status));
 
+  v_submission_id := gen_random_uuid();
   v_response := staging_validation.request('POST', '/rest/v1/student_submissions?select=id', v_token_a, jsonb_build_object(
+    'id', v_submission_id,
     'title', 'External staging student submission',
     'material_type', 'study_notes',
     'course_id', '295c9483-bb29-427f-a978-8867707249a4',
     'branch_id', '7725c1f6-bf50-4d75-a8f7-4854a25efa13',
     'semester_id', '06788183-7baf-403a-bb65-c97d09e393c1',
     'subject_id', 'e9aef507-56f1-4664-a0c1-2ef762dc0be7',
-    'file_path', v_a.user_id::text || '/external-submission.pdf',
+    'file_path', v_a.user_id::text || '/' || v_submission_id::text || '.pdf',
     'file_name', 'external-submission.pdf',
     'file_size', 64,
     'mime_type', 'application/pdf',
