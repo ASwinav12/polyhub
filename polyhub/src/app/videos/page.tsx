@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Video } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { StaggerGroup, StaggerItem } from "@/components/motion/docker-motion";
 import { VideoCard } from "@/components/resources/video-card";
 import { VideoFilters } from "@/components/resources/video-filters";
+import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/feedback";
 import { Pagination } from "@/components/ui/pagination";
 import { getBookmarkSets } from "@/lib/auth";
@@ -24,6 +26,7 @@ export default async function VideosPage({
   const params = parseResourceParams(sp);
   const catalog = await getCatalog();
   const courseId = params.course ?? defaultCourseId(catalog);
+  const hasFilters = Boolean(params.q || params.course || params.branch || params.semester || params.subject);
   const [{ items, total }, bookmarks] = await Promise.all([
     listVideos({ ...params, course: courseId }),
     getBookmarkSets(),
@@ -61,8 +64,20 @@ export default async function VideosPage({
           {items.length === 0 ? (
             <EmptyState
               icon={<Video className="h-6 w-6" />}
-              title="No videos match these filters"
-              description="Know a great YouTube lesson? Submit it and a moderator will review it."
+              title={hasFilters ? "No videos match these filters" : "No videos have been published yet"}
+              description={
+                hasFilters
+                  ? "Try another semester or subject, or clear some filters."
+                  : "Browse the verified question papers while videos are added, or submit a YouTube lesson for review."
+              }
+              action={
+                <div className="flex flex-wrap justify-center gap-3">
+                  <Link href="/question-papers" className={buttonClasses({ variant: "secondary" })}>
+                    Browse question papers
+                  </Link>
+                  <SubmitVideoButton catalog={catalog} defaultCourseId={courseId} />
+                </div>
+              }
             />
           ) : (
             <StaggerGroup className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">

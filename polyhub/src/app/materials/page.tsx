@@ -24,6 +24,9 @@ export default async function MaterialsPage({
   const params = parseResourceParams(sp);
   const catalog = await getCatalog();
   const courseId = params.course ?? defaultCourseId(catalog);
+  const hasFilters = Boolean(
+    params.q || params.course || params.branch || params.revision || params.semester || params.subject || params.type || params.year,
+  );
   const [{ items, total }, bookmarks] = await Promise.all([
     listMaterials({ ...params, course: courseId }),
     getBookmarkSets(),
@@ -55,12 +58,21 @@ export default async function MaterialsPage({
         {items.length === 0 ? (
           <EmptyState
             icon={<BookOpen className="h-6 w-6" />}
-            title="No materials match these filters"
-            description="Try a different semester or subject, or be the first to contribute."
+            title={hasFilters ? "No materials match these filters" : "No study materials published for this course yet"}
+            description={
+              hasFilters
+                ? "Try a different semester or subject, or clear some filters."
+                : "Browse the existing question papers while study notes are added, or contribute a material."
+            }
             action={
-              <SessionLink href="/contribute" className={buttonClasses({ variant: "secondary" })}>
-                Contribute material
-              </SessionLink>
+              <div className="flex flex-wrap justify-center gap-3">
+                <SessionLink href="/question-papers" className={buttonClasses({ variant: "secondary" })}>
+                  Browse question papers
+                </SessionLink>
+                <SessionLink href="/contribute" className={buttonClasses()}>
+                  Contribute material
+                </SessionLink>
+              </div>
             }
           />
         ) : (

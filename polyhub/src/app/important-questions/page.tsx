@@ -24,6 +24,9 @@ export default async function ImportantQuestionsPage({
   const params = parseResourceParams(sp);
   const catalog = await getCatalog();
   const courseId = params.course ?? defaultCourseId(catalog);
+  const hasFilters = Boolean(
+    params.q || params.course || params.branch || params.revision || params.semester || params.subject || params.year,
+  );
   const [{ items, total }, bookmarks] = await Promise.all([
     listImportantQuestions({ ...params, course: courseId }),
     getBookmarkSets(),
@@ -57,12 +60,21 @@ export default async function ImportantQuestionsPage({
         {items.length === 0 ? (
           <EmptyState
             icon={<Star className="h-6 w-6" />}
-            title="No important questions match these filters"
-            description="Try another semester or subject, or contribute a revision set."
+            title={hasFilters ? "No important questions match these filters" : "No important questions have been published yet"}
+            description={
+              hasFilters
+                ? "Try another semester or subject, or clear some filters."
+                : "Browse the verified question papers while revision sets are added, or contribute a set."
+            }
             action={
-              <SessionLink href="/contribute" className={buttonClasses({ variant: "secondary" })}>
-                Contribute
-              </SessionLink>
+              <div className="flex flex-wrap justify-center gap-3">
+                <SessionLink href="/question-papers" className={buttonClasses({ variant: "secondary" })}>
+                  Browse question papers
+                </SessionLink>
+                <SessionLink href="/contribute" className={buttonClasses()}>
+                  Contribute
+                </SessionLink>
+              </div>
             }
           />
         ) : (

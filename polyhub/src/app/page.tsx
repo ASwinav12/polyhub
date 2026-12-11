@@ -47,8 +47,11 @@ export default async function HomePage() {
               title="Recently verified materials"
               description="Everything here has been checked by an administrator and placed in the correct subject."
             />
-            <MotionButton href="/materials" variant="secondary">
-              View all
+            <MotionButton
+              href={data.materials.length > 0 || data.counts.papers === 0 ? "/materials" : "/question-papers"}
+              variant="secondary"
+            >
+              {data.materials.length > 0 || data.counts.papers === 0 ? "View all" : "Browse papers"}
               <ArrowRight className="h-4 w-4" />
             </MotionButton>
           </div>
@@ -57,10 +60,21 @@ export default async function HomePage() {
             <EmptyState
               className="mt-10 bg-surface"
               icon={<Upload className="h-6 w-6" />}
-              title="The library is waiting for its first contribution"
-              description="Upload your notes or a previous year paper. Once verified, it appears here for everyone."
+              title="No study materials published yet"
+              description={
+                data.counts.papers > 0
+                  ? `${data.counts.papers.toLocaleString()} verified question papers are already available. Browse them now, or contribute notes to fill this section.`
+                  : "Contribute notes or a previous year paper to help build the library. Published papers appear in the Question Papers section."
+              }
               action={
-                <SessionButton href="/contribute">Contribute material</SessionButton>
+                <div className="flex flex-wrap justify-center gap-3">
+                  {data.counts.papers > 0 && (
+                    <SessionButton href="/question-papers">Browse question papers</SessionButton>
+                  )}
+                  <SessionButton href="/contribute" variant={data.counts.papers > 0 ? "secondary" : undefined}>
+                    Contribute material
+                  </SessionButton>
+                </div>
               }
             />
           ) : (

@@ -4,12 +4,11 @@ import { useState } from "react";
 import { Download } from "lucide-react";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/feedback";
-import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import type { ResourceKind } from "@/lib/constants";
-import { friendlyError, publicFileUrl } from "@/lib/utils";
+import { publicFileUrl } from "@/lib/utils";
 
-/** Records the download in the database, then saves the public file. */
+/** Saves a public file while recording download analytics on a best-effort basis. */
 export function DownloadButton({
   kind,
   id,
@@ -25,20 +24,24 @@ export function DownloadButton({
   label?: string;
 } & Omit<ButtonProps, "onClick" | "children">) {
   const [busy, setBusy] = useState(false);
-  const { toast } = useToast();
 
   async function download() {
     if (busy) return;
     setBusy(true);
-    const supabase = createClient();
-    const { error } = await supabase.rpc("record_download", { p_kind: kind, p_id: id });
-    if (error) {
-      toast({ title: "Download could not be recorded", description: friendlyError(error), variant: "error" });
-      setBusy(false);
-      return;
-    }
 
     const url = publicFileUrl("materials", filePath);
+
+    // Counting is best-effort analytics. Never make a public file inaccessible
+    // because an RPC, session, or network request failed.
+    void (async () => {
+      try {
+        const { error } = await createClient().rpc("record_download", { p_kind: kind, p_id: id });
+        if (error) console.warn("Download tracking failed; continuing with public file access.", error);
+      } catch {
+        // The file download below is independent of download-count tracking.
+      }
+    })();
+
     try {
       const response = await fetch(url);
       if (!response.ok) throw new Error("fetch_failed");
@@ -50,12 +53,14 @@ export function DownloadButton({
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(objectUrl);
+      // Let the browser begin the download before releasing its object URL.
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
     } catch {
-      // Fall back to the browser's own viewer.
+      // Fall back to the browser's own viewer if cross-origin fetch is blocked.
       window.open(url, "_blank", "noopener,noreferrer");
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   return (
