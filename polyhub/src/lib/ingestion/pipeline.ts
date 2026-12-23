@@ -7,6 +7,7 @@ import {
   INGESTION_SOURCES,
   INGESTION_TIME_BUDGET_MS,
   MAX_BATCH_LIMIT,
+  batchLimitForSource,
   MAX_INGESTION_HTML_BYTES,
   MAX_INGESTION_MANIFEST_BYTES,
   VERIFIED_MANIFEST_FALLBACK_COMMITS,
@@ -252,18 +253,41 @@ function rowToCandidate(row: PlanRow): IngestionCandidate {
   };
 }
 
-async function discoverFromSources(options: {
+async function loadKnownIngestionUrls(supabase: IngestionSupabaseClient): Promise<Set<string>> {
+  // Already-queued URLs (any status) must not be re-discovered: college
+  // listings re-list the same PDFs under several department folders, and
+  // re-registering them every batch wastes downloads before the hash check.
+  // Best-effort only — a failed/RLS-blocked read falls back to the old
+  // behaviour (plan's on-conflict handling still dedupes by URL).
+  try {
+    const builder = supabase.from("resource_ingestion_items") as unknown as {
+      select: (columns: string) => {
+        limit: (n: number) => Promise<{ data: { source_url: string }[] | null; error: unknown }>;
+      };
+    };
+    const { data, error } = await builder.select("source_url").limit(5000);
+    if (error || !Array.isArray(data)) return new Set();
+    return new Set(data.map((row) => row.source_url).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
+export async function discoverFromSources(options: {
   sources: IngestionSourceId[];
   fetcher: PoliteFetcher;
   catalog: CatalogLite;
   courseId: string;
   revision?: RevisionScheme | null;
   isDeadlineExceeded: () => boolean;
+  /** URLs already present in the durable queue — skip without re-fetching. */
+  knownUrls?: ReadonlySet<string>;
 }): Promise<{ candidates: IngestionCandidate[]; stats: SourceStat[] }> {
-  const { sources, fetcher, catalog, courseId, revision, isDeadlineExceeded } = options;
+  const { sources, fetcher, catalog, courseId, revision, isDeadlineExceeded, knownUrls } = options;
   const scopedAll = inScopeSubjects(catalog, courseId);
   const candidates: IngestionCandidate[] = [];
   const seenUrls = new Set<string>();
+  const seenSittings = new Set<string>();
   const stats: SourceStat[] = [];
 
   const pushCandidates = (incoming: IngestionCandidate[]) => {
@@ -271,6 +295,19 @@ async function discoverFromSources(options: {
     for (const candidate of incoming) {
       if (seenUrls.has(candidate.sourceUrl)) continue;
       seenUrls.add(candidate.sourceUrl);
+      if (knownUrls?.has(candidate.sourceUrl)) continue;
+      // NSS/WPTC list the same sitting under several department folders
+      // (identical bytes, different URL). A regular paper is identified by
+      // code + sitting, so keep only the first listing; model papers are
+      // excluded because Set 1 / Set 2 are distinct documents.
+      const sittingKey =
+        candidate.hint.subjectCode && candidate.hint.sessionMonth && candidate.hint.sessionYear && candidate.hint.examType === "regular"
+          ? `${candidate.source}|${candidate.hint.subjectCode.toUpperCase()}|${candidate.hint.sessionMonth}|${candidate.hint.sessionYear}`
+          : null;
+      if (sittingKey) {
+        if (seenSittings.has(sittingKey)) continue;
+        seenSittings.add(sittingKey);
+      }
       const rev = candidateRevision(candidate);
       if (revision && rev !== revision) {
         outOfScope += 1;
@@ -421,8 +458,21 @@ async function discoverFromSources(options: {
         let offDomain = index.skippedOffDomain;
         let wrongRevision = index.skippedWrongRevision;
         let outOfScope = 0;
+        // WPTC has 5 sitting sub-pages at a 10s crawl delay: fetching them all
+        // costs ~50s before any PDF is downloaded, which starved the 46s
+        // budget and 504'd the request. Fetch only the sub-pages that yield
+        // NEW candidates (at most 2 productive ones per batch); already-known
+        // sub-pages are skipped by knownUrls, so the window advances on its
+        // own as the queue drains. Unfetched sub-pages are reported as
+        // deferred and the response floors `remaining` at 1, so the
+        // exhaustive loop never declares this step drained early.
+        let productiveSubpages = 0;
         for (const subpageUrl of index.subpageUrls) {
           if (fetched > 0 && isDeadlineExceeded()) {
+            deferred += 1;
+            continue;
+          }
+          if (productiveSubpages >= 2) {
             deferred += 1;
             continue;
           }
@@ -432,7 +482,9 @@ async function discoverFromSources(options: {
             fetched += 1;
             offDomain += parsed.skippedOffDomain;
             wrongRevision += parsed.skippedWrongRevision;
+            const before = candidates.length;
             outOfScope += pushCandidates(parsed.candidates);
+            if (candidates.length > before) productiveSubpages += 1;
           } catch {
             // A single broken sub-page (e.g. Google-Drive-only listing) must not
             // poison the other sittings.
@@ -534,7 +586,12 @@ export async function executeResourceIngestion(options: ExecuteIngestionOptions)
   const startedMs = now();
   const startedAt = new Date(startedMs).toISOString();
   const syncSecret = caller.kind === "cron" ? caller.secret : null;
-  const limit = Math.min(MAX_BATCH_LIMIT, Math.max(1, Math.floor(options.limit ?? DEFAULT_BATCH_LIMIT)));
+  // WPTC's 10s crawl delay makes 8-PDF batches impossible inside maxDuration=60;
+  // cap it (see INGESTION_SOURCE_BATCH_LIMITS) so every request commits.
+  const limit = batchLimitForSource(
+    source,
+    Math.min(MAX_BATCH_LIMIT, Math.max(1, Math.floor(options.limit ?? DEFAULT_BATCH_LIMIT))),
+  );
   const fetcher = options.fetcher ?? new PoliteFetcher();
   const isDeadlineExceeded = () => now() - startedMs >= timeBudgetMs;
 
@@ -583,6 +640,7 @@ export async function executeResourceIngestion(options: ExecuteIngestionOptions)
   let sourceStats: SourceStat[] = [];
   if (!options.fixtureCandidates) {
     const sources = source ? [source] : (Object.keys(INGESTION_SOURCES) as IngestionSourceId[]);
+    const knownUrls = await loadKnownIngestionUrls(supabase);
     const result = await discoverFromSources({
       sources,
       fetcher,
@@ -590,6 +648,7 @@ export async function executeResourceIngestion(options: ExecuteIngestionOptions)
       courseId,
       revision,
       isDeadlineExceeded,
+      knownUrls,
     });
     discovered = result.candidates;
     sourceStats = result.stats;
@@ -1061,6 +1120,11 @@ export async function executeResourceIngestion(options: ExecuteIngestionOptions)
   }
 
   const liveRevisionSummary = summarizeByRevision(discovered, results, sourceStats);
+  // A deferred WPTC sub-page means candidates that were never fetched are
+  // missing from the queue entirely. Never report remaining=0 (drained)
+  // while discovery was incomplete, or the exhaustive loop stops early.
+  const discoveryIncomplete = sourceStats.some((s) => (s.subpagesDeferred ?? 0) > 0);
+  const remaining = Math.max(commit.remaining ?? 0, discoveryIncomplete ? 1 : 0);
   return jsonResult(200, {
     status: commit.status,
     dryRun: false,
@@ -1080,7 +1144,8 @@ export async function executeResourceIngestion(options: ExecuteIngestionOptions)
     quarantined: commit.quarantined ?? 0,
     excluded: commit.excluded ?? 0,
     failed: commit.failed ?? 0,
-    remaining: commit.remaining ?? 0,
+    remaining,
+    discoveryIncomplete,
     deferredByBudget,
     cleanedUpUploads: orphanUploads.length,
     clientValidationFailures: rejectedClientItems.length,

@@ -145,6 +145,26 @@ export const MAX_INGESTION_PDF_BYTES = MAX_FILE_SIZE_BYTES; // 10 MiB, same as s
 export const MAX_REDIRECT_HOPS = 3;
 export const DEFAULT_BATCH_LIMIT = 4;
 export const MAX_BATCH_LIMIT = 8;
+/**
+ * Per-source batch caps. WPTC Kayamkulam declares `Crawl-delay: 10` in
+ * robots.txt, so every request (index, sub-page, PDF) costs ~10s of host
+ * pacing plus its own fetch time. An 8-PDF batch therefore needs ~80s+ of
+ * pacing alone and can never finish inside the 60s serverless route limit
+ * (the request dies with HTTP 504 before any commit lands). Cap WPTC at 2
+ * PDFs per request; the exhaustive loop resumes until the queue is empty.
+ */
+export const INGESTION_SOURCE_BATCH_LIMITS: Partial<Record<IngestionSourceId, number>> = {
+  wptc_kayamkulam: 2,
+};
+
+export function batchLimitForSource(
+  source: IngestionSourceId | null | undefined,
+  requested: number,
+): number {
+  const capped = Math.min(MAX_BATCH_LIMIT, Math.max(1, Math.floor(requested)));
+  if (!source) return capped;
+  return Math.min(capped, INGESTION_SOURCE_BATCH_LIMITS[source] ?? capped);
+}
 export const MAX_CANDIDATES_PER_PLAN = 2_400;
 /** Register discovered candidates in bounded chunks so SQL JSON parsing stays fast. */
 export const INGESTION_PLAN_CHUNK_SIZE = 400;

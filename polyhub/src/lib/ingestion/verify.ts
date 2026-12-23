@@ -385,7 +385,7 @@ export function verifyCandidateDocument({
           ok: false,
           code: "missing_exam_session",
           subjectCode: subject.code,
-          message: "Board examination month and year could not be confirmed from the PDF header or source listing.",
+          message: `Board examination month and year could not be confirmed from the PDF header or source listing (file "${candidate.fileName}"${candidate.hint.sessionMonth || candidate.hint.sessionYear ? `; listing hinted ${candidate.hint.sessionMonth ?? "?"} ${candidate.hint.sessionYear ?? "?"}` : "; listing gave no month/year"}).`,
         };
       }
       const monthIndex = MONTH_NAMES.indexOf(examSession.split(" ")[0].toLowerCase() as (typeof MONTH_NAMES)[number]);

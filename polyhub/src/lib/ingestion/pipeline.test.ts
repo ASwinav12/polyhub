@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SyncCaller } from "@/lib/sbte/sync";
-import { VERIFIED_MANIFEST_FALLBACK_COMMITS } from "@/lib/ingestion/config";
+import { VERIFIED_MANIFEST_FALLBACK_COMMITS, batchLimitForSource } from "@/lib/ingestion/config";
 import { PoliteFetcher } from "@/lib/ingestion/fetch";
 import { executeResourceIngestion, inScopeSubjects, type IngestionSupabaseClient } from "@/lib/ingestion/pipeline";
 import type { CommitItem, IngestionCandidate, VerifiedResource } from "@/lib/ingestion/shared";
 import {
   BOARD_1001_SUPP_NOV2022,
   BOARD_3021_REG_APR2024,
+  BOARD_3132_REG_NOV2023,
   COURSE_ID,
   HANDBOOK_1001,
   HANDBOOK_3132,
@@ -783,5 +784,46 @@ describe("executeResourceIngestion — GitHub API rate-limit resilience", () => 
     assert.ok(state.rpcCalls.includes("resource_ingestion_plan"));
     assert.ok(requested.some((u) => u.includes(`/${sha}/manifests/notes-2021.json`)));
     assert.ok(!requested.some((u) => u.includes("/contents/")), "contents API must not be called");
+  });
+
+  it("caps WPTC batches at 2 PDFs (10s crawl delay cannot fit 8 in maxDuration=60)", async () => {
+    assert.equal(batchLimitForSource("wptc_kayamkulam", 8), 2);
+    assert.equal(batchLimitForSource("nss_pandalam", 8), 8);
+    assert.equal(batchLimitForSource(null, 8), 8);
+    const { state, client } = createMockSupabase();
+    const pdfs = new Map<string, Uint8Array>([
+      ["1001(2022-Nov).pdf", await makePdf(BOARD_1001_SUPP_NOV2022)],
+      ["3021.pdf", await makePdf(BOARD_3021_REG_APR2024)],
+      ["3132.pdf", await makePdf(BOARD_3132_REG_NOV2023)],
+    ]);
+    const wptcCandidate = (fileName: string, code: string): IngestionCandidate => ({
+      source: "wptc_kayamkulam",
+      revision: "2021",
+      sourceUrl: `https://wptckylm.org/QP/Nov2023/${fileName}`,
+      indexUrl: "https://wptckylm.org/prevQuestions.php",
+      fileName,
+      sourceLabel: `${code} paper`,
+      hint: { subjectCode: code, materialType: "question_paper", examType: "regular", sessionMonth: "November", sessionYear: 2023 },
+    });
+    const result = await executeResourceIngestion({
+      supabase: client,
+      caller: ADMIN,
+      force: true,
+      source: "wptc_kayamkulam",
+      revision: "2021",
+      limit: 8,
+      fixtureCandidates: [
+        wptcCandidate("1001(2022-Nov).pdf", "1001"),
+        wptcCandidate("3021.pdf", "3021"),
+        wptcCandidate("3132.pdf", "3132"),
+      ],
+      pdfLoader: async (c) => pdfs.get(c.fileName)!,
+      catalogOverride: CATALOG_OVERRIDE,
+      now: () => NOW,
+    });
+    assert.equal(result.httpStatus, 200);
+    assert.equal(result.body.inserted, 2, "only the 2-PDF WPTC cap may be examined per request");
+    assert.equal(result.body.remaining, 1);
+    assert.equal(state.papers.length, 2);
   });
 });

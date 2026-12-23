@@ -64,4 +64,26 @@ describe("revision parsing + explicit markers", () => {
     const kgce = detectExplicitRevisionMarkers("KERALA GOVERNMENT CERTIFICATE EXAMINATION REVISION 2022");
     assert.equal(kgce[0]?.revision, "2022");
   });
+
+  it("ignores negated scheme mentions (POLY PMNA source declarations)", () => {
+    // Real Rev 2026 handbook cover: states its scheme, then denies the others.
+    const cover = `POLY PMNA · DIPLOMA CURRICULUM REVISION 2026
+Course 1003 — Engineering Graphics. Revision: 2026.
+No Revision 2021 course content has been merged.`;
+    assert.deepEqual(
+      detectExplicitRevisionMarkers(cover).map((m) => m.revision),
+      ["2026"],
+    );
+    const rev2021 = `DIPLOMA HANDBOOK — Revision 2021
+No Revision 2026 content is included. Based on TED (21) only.`;
+    assert.deepEqual(
+      detectExplicitRevisionMarkers(rev2021).map((m) => m.revision),
+      ["2021"],
+    );
+    // A genuine conflict (both asserted, neither negated) still reports both.
+    assert.deepEqual(
+      detectExplicitRevisionMarkers("Revision 2026 syllabus, mapped to Revision 2021 outcomes").map((m) => m.revision).sort(),
+      ["2021", "2026"],
+    );
+  });
 });
