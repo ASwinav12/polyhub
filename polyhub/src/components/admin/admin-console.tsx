@@ -468,7 +468,7 @@ export function AdminConsole({
               onDone={refresh}
             />
           )}
-          {tab === "ingestion" && <AdminIngestionPanel role={role} onDone={refresh} />}
+          {tab === "ingestion" && <AdminIngestionPanel role={role} onDone={refresh} currentUserId={currentUserId} />}
           {tab === "reports" && <AdminReportsPanel overview={overview} onDone={refresh} />}
           {tab === "community" && <AdminCommunityPanel overview={overview} onDone={refresh} />}
           {tab === "users" && (
