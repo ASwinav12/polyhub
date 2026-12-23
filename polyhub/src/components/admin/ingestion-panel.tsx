@@ -492,6 +492,7 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
     });
     setBusy(null);
     if (saveError) {
+      console.error("Ingestion setting save failed:", saveError);
       setError(friendlyError(saveError));
       return;
     }

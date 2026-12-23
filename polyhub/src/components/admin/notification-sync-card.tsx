@@ -132,6 +132,7 @@ export function NotificationSyncCard({
     });
     setBusy(null);
     if (saveError) {
+      console.error("Sync setting save failed:", saveError);
       setError(friendlyError(saveError));
       return;
     }

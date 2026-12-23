@@ -172,6 +172,28 @@ export const KGCE_PATTERN = /\bKGCE\b|\bKGTE\b|\bKERALA\s+GOVERNMENT\s+CERTIFICA
  * later comparison table ("earlier Revision 2015") cannot override a clear
  * page-1 "TED (21)" header.
  */
+/**
+ * True when a scheme mention at `index` is negated ("No Revision 2021 course
+ * content has been merged", "without TED (21)", "does not use Revision 2026").
+ * Upstream handbooks state the scheme they were built from precisely by
+ * denying the others; counting those denials as real markers quarantined
+ * genuine POLY PMNA notes as `wrong_revision` (conflicting markers).
+ */
+const NEGATOR_BEFORE_MARKER =
+  /\b(?:no|not|never|without|excluding|free\s+of|does\s+not|do\s+not|did\s+not|doesn't|don't)\b[^.;\n]{0,48}$/i;
+
+function isNegatedMention(text: string, index: number): boolean {
+  return NEGATOR_BEFORE_MARKER.test(text.slice(Math.max(0, index - 56), index));
+}
+
+function hasUnnegatedMatch(regex: RegExp, text: string): boolean {
+  const global = new RegExp(regex.source, `${regex.flags.includes("g") ? regex.flags : `${regex.flags}g`}`);
+  for (const match of text.matchAll(global)) {
+    if (!isNegatedMention(text, match.index)) return true;
+  }
+  return false;
+}
+
 export function detectExplicitRevisionMarkers(text: string): ExplicitRevisionMarker[] {
   const found: ExplicitRevisionMarker[] = [];
   const partTime = PART_TIME_PATTERN.test(text);
@@ -180,7 +202,7 @@ export function detectExplicitRevisionMarkers(text: string): ExplicitRevisionMar
     found.push({ revision: "2022", pattern: "KGCE/KGTE Revision 2022", partTime: false, certificate: true });
   }
   for (const rule of MARKER_RULES) {
-    if (!rule.regex.test(text)) continue;
+    if (!hasUnnegatedMatch(rule.regex, text)) continue;
     // A Part-Time TED (15) / Revision (2019) P paper belongs to 2019 (P), not
     // full-time 2015 — unless it also carries an explicit 2021/2026 header.
     if (rule.revision === "2019") {
