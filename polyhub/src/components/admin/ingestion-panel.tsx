@@ -230,9 +230,15 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
     const totals: ExhaustiveTotals = { batches: 0, published: 0, queued: 0, duplicate: 0, quarantined: 0, failed: 0 };
     setExhaustiveTotals({ ...totals });
     const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+    // Seed the "already existed" run set from a FRESH status read, immediately
+    // before the session clock starts. The page-load `status` state can be
+    // minutes stale; seeding from it let runs committed after page load (by
+    // this tab's own earlier batches or a previous resume) fall outside both
+    // sets and get flagged as a phantom "external run", aborting the loop.
+    const seeded = await refreshStatus();
     const sessionStartedAtMs = Date.now();
     const ownRunIds = new Set<string>();
-    const priorRunIds = new Set((status?.runs ?? []).map((r) => r.id));
+    const priorRunIds = new Set((seeded?.runs ?? status?.runs ?? []).map((r) => r.id));
     const steps = buildExhaustiveSteps(includeWptc);
     const progress: Record<string, StepProgress> = {};
     let aborted = false;
@@ -285,6 +291,7 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
 
         for (let batch = 1; batch <= MAX_BATCHES_PER_STEP; batch += 1) {
           if (stopExhaustiveRef.current) break;
+          const batchStartedAtMs = Date.now();
           let data: RunResponse | null = null;
           let lastErr = "";
 
@@ -344,7 +351,14 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
 
           // Refresh every batch so dashboard counters stay live AND any run committed
           // by a second tab / CLI / cron during our download phase pauses this loop.
-          if (checkOverlap(await refreshStatus())) break;
+          // Claim the newest run started at/after this batch as ours first: a
+          // batch response without runId must never trip the overlap detector.
+          const fresh = await refreshStatus();
+          if (!data.runId) {
+            const newest = fresh?.runs?.find((r) => Date.parse(r.started_at) >= batchStartedAtMs);
+            if (newest) ownRunIds.add(newest.id);
+          }
+          if (checkOverlap(fresh)) break;
 
           if (stepRemaining === 0) {
             appendExhaustiveLog(`  ✓ ${step.label} drained (remaining = 0).`);
