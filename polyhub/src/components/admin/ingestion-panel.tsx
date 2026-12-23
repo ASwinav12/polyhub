@@ -135,7 +135,7 @@ const OUTCOME_BADGE: Record<string, { label: string; variant: "success" | "warni
   dry_run_quarantined: { label: "Would quarantine", variant: "warning" },
 };
 
-export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: () => void }) {
+export function AdminIngestionPanel({ role, onDone, currentUserId }: { role: AppRole; onDone: () => void; currentUserId: string }) {
   const router = useRouter();
   const { toast } = useToast();
   const [status, setStatus] = useState<StatusPayload | null>(null);
@@ -250,6 +250,7 @@ export function AdminIngestionPanel({ role, onDone }: { role: AppRole; onDone: (
         ownRunIds,
         priorRunIds,
         sessionStartedAtMs,
+        currentActorId: currentUserId,
       });
       if (!conflict) return false;
       abortReason = `Another ingestion run (${conflict.status}, started ${timeAgo(conflict.started_at)}) committed outside this tab — paused automatically to prevent overlapping batches. Close other admin/CLI syncs, then press Resume exhaustive sync.`;

@@ -64,21 +64,30 @@ export function buildExhaustiveSteps(includeWptc: boolean): ExhaustiveStep[] {
 }
 
 /**
- * Detects a live run committed by ANOTHER tab / CLI / scheduler while this
- * exhaustive loop is running. Postgres only holds its advisory lock inside each
- * individual plan/commit RPC, so two concurrent clients would otherwise both
- * claim the same `discovered` rows between plan and commit.
+ * Detects a live run committed by a DIFFERENT actor (another admin / CLI /
+ * scheduler) while this exhaustive loop is running. Postgres only holds its
+ * advisory lock inside each individual plan/commit RPC, so two concurrent
+ * clients would otherwise both claim the same `discovered` rows between
+ * plan and commit.
+ *
+ * Identity is checked by `actor_id` first: every run row records who started
+ * it, so runs by this admin (this tab's own batches, however they are
+ * tracked) can never be mistaken for an external run. The own/prior id sets
+ * and the session-start watermark remain as fallbacks for runs without an
+ * actor (cron / bearer-token syncs).
  */
 export function detectExternalRunOverlap(options: {
-  runs: readonly Pick<IngestionRunRecord, "id" | "started_at" | "status" | "dry_run">[];
+  runs: readonly Pick<IngestionRunRecord, "id" | "started_at" | "status" | "dry_run" | "actor_id">[];
   ownRunIds: ReadonlySet<string>;
   priorRunIds: ReadonlySet<string>;
   sessionStartedAtMs: number;
+  currentActorId?: string | null;
   clockSkewMs?: number;
 }): { id: string; started_at: string; status: string } | null {
   const thresholdMs = options.sessionStartedAtMs - (options.clockSkewMs ?? 30_000);
   for (const run of options.runs) {
     if (options.ownRunIds.has(run.id) || options.priorRunIds.has(run.id)) continue;
+    if (options.currentActorId && run.actor_id === options.currentActorId) continue;
     if (run.dry_run || run.status === "dry_run" || run.status === "locked") continue;
     const startedMs = Date.parse(run.started_at);
     if (Number.isFinite(startedMs) && startedMs >= thresholdMs) {

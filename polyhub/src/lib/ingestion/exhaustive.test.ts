@@ -33,12 +33,13 @@ describe("detectExternalRunOverlap", () => {
   it("flags a new non-dry-run run committed by another session after start", () => {
     const conflict = detectExternalRunOverlap({
       runs: [
-        { id: "other-1", started_at: "2026-12-06T17:30:05.000Z", status: "partial", dry_run: false },
-        { id: "own-1", started_at: "2026-12-06T17:30:04.000Z", status: "success", dry_run: false },
+        { id: "other-1", started_at: "2026-12-06T17:30:05.000Z", status: "partial", dry_run: false, actor_id: "someone-else" },
+        { id: "own-1", started_at: "2026-12-06T17:30:04.000Z", status: "success", dry_run: false, actor_id: "me" },
       ],
       ownRunIds: own,
       priorRunIds: prior,
       sessionStartedAtMs: T0,
+      currentActorId: "me",
     });
     assert.equal(conflict?.id, "other-1");
   });
@@ -46,16 +47,46 @@ describe("detectExternalRunOverlap", () => {
   it("ignores our own runs, prior historical runs and dry-run previews", () => {
     const conflict = detectExternalRunOverlap({
       runs: [
-        { id: "own-1", started_at: "2026-12-06T17:30:04.000Z", status: "success", dry_run: false },
-        { id: "preview-1", started_at: "2026-12-06T17:30:06.000Z", status: "dry_run", dry_run: true },
-        { id: "prior-1", started_at: "2026-12-06T17:29:58.000Z", status: "partial", dry_run: false },
-        { id: "old-1", started_at: "2026-12-06T17:00:00.000Z", status: "partial", dry_run: false },
+        { id: "own-1", started_at: "2026-12-06T17:30:04.000Z", status: "success", dry_run: false, actor_id: "me" },
+        { id: "preview-1", started_at: "2026-12-06T17:30:06.000Z", status: "dry_run", dry_run: true, actor_id: "me" },
+        { id: "prior-1", started_at: "2026-12-06T17:29:58.000Z", status: "partial", dry_run: false, actor_id: "me" },
+        { id: "old-1", started_at: "2026-12-06T17:00:00.000Z", status: "partial", dry_run: false, actor_id: "me" },
       ],
       ownRunIds: own,
       priorRunIds: prior,
       sessionStartedAtMs: T0,
+      currentActorId: "me",
     });
     assert.equal(conflict, null);
+  });
+
+  it("never flags runs by the current actor, even when their ids were not tracked", () => {
+    // Regression: the loop paused on its own batches because identity was
+    // inferred from run-id sets + timestamps instead of who ran the batch.
+    const conflict = detectExternalRunOverlap({
+      runs: [
+        { id: "untracked-own-1", started_at: "2026-12-06T17:33:12.000Z", status: "success", dry_run: false, actor_id: "me" },
+        { id: "untracked-own-2", started_at: "2026-12-06T17:34:01.000Z", status: "success", dry_run: false, actor_id: "me" },
+      ],
+      ownRunIds: new Set(),
+      priorRunIds: new Set(),
+      sessionStartedAtMs: T0,
+      currentActorId: "me",
+    });
+    assert.equal(conflict, null);
+  });
+
+  it("still flags actor-less (cron / bearer) and other-actor runs after start", () => {
+    const conflict = detectExternalRunOverlap({
+      runs: [
+        { id: "cron-1", started_at: "2026-12-06T17:31:00.000Z", status: "success", dry_run: false, actor_id: null },
+      ],
+      ownRunIds: new Set(),
+      priorRunIds: new Set(),
+      sessionStartedAtMs: T0,
+      currentActorId: "me",
+    });
+    assert.equal(conflict?.id, "cron-1");
   });
 });
 
