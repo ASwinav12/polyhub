@@ -269,7 +269,7 @@ describe("verifyCandidateDocument — multi-revision (2015 / 2021 / 2026) + shar
     subjects: [...TEST_CATALOG.subjects.map((s) => ({ ...s, revision: "2021" as const })), ...subjects],
   });
 
-  function sitttr(revision: "2015" | "2021" | "2026", code: string, materialType: "syllabus" | "question_paper", extra: Partial<IngestionCandidate["hint"]> = {}) {
+  function sitttr(revision: "2015" | "2021" | "2026", code: string, materialType: "syllabus" | "question_paper" | "important_questions", extra: Partial<IngestionCandidate["hint"]> = {}) {
     return candidate({
       source: "sitttr_official",
       sourceUrl: `${PINNED_SITTTR}revision-${revision}/${materialType === "syllabus" ? "syllabus" : "model-question-papers"}/general/${code}.pdf`,
@@ -280,7 +280,7 @@ describe("verifyCandidateDocument — multi-revision (2015 / 2021 / 2026) + shar
         revision,
         subjectCode: code,
         materialType,
-        ...(materialType === "question_paper" ? { examType: "model" as const } : {}),
+        ...(materialType !== "syllabus" ? { examType: "model" as const } : {}),
         ...extra,
       },
     });
@@ -447,6 +447,38 @@ PART - A Answer all questions`;
     });
     assert.equal(res15.ok, true);
     if (res15.ok) assert.equal(res15.resource.examYear, 2015);
+  });
+
+  it("publishes SITTTR model papers as important_questions, verified via the paper path", () => {
+    const catalog = catalogWith([
+      {
+        id: "sub-3021",
+        code: "3021",
+        name: "Strength of Materials",
+        course_id: COURSE_ID,
+        branch_id: BRANCH_IDS.ME,
+        semester_id: SEM_IDS[3],
+        revision: "2021",
+      },
+    ]);
+    const text = `MODEL QUESTION PAPER Programme name: Mechanical Engineering Semester :3
+Course code: 3021 Course name: Strength of Materials Time : 3 Hour s M ax.Marks : 75
+1. Answer all the following questions (9 x 1 = 9 Marks)`;
+    const res = verifyCandidateDocument({
+      candidate: sitttr("2021", "3021", "important_questions", { branchCode: "ME" }),
+      text,
+      pageCount: 3,
+      catalog,
+      courseId: COURSE_ID,
+    });
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+    assert.equal(res.resource.kind, "important_question");
+    assert.equal(res.resource.materialType, "important_questions");
+    assert.equal(res.resource.examType, "model");
+    assert.equal(res.resource.examSession, "Model Question Paper");
+    assert.equal(res.resource.examYear, 2021);
+    assert.match(res.resource.title, /3021 Strength of Materials — Model Question Paper/);
   });
 
   it("refuses legacy TED (10) / Revision 2010 papers even when listed under 2015 or 2021 codes", () => {
