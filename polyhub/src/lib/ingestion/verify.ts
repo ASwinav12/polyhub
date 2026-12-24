@@ -323,7 +323,7 @@ export function verifyCandidateDocument({
     candidate.source === "polypmna_notes"
       ? // Notes handbooks contain a sample model paper section; source + header decide.
         "study_notes"
-      : isOfficialSitttr && (hintedType === "syllabus" || hintedType === "lab_manual" || hintedType === "question_paper")
+      : isOfficialSitttr && (hintedType === "syllabus" || hintedType === "lab_manual" || hintedType === "question_paper" || hintedType === "important_questions")
         ? hintedType
         : (suggestion.materialType ?? hintedType ?? "study_notes");
   if (!isIngestibleMaterialType(rawMaterialType)) {
@@ -347,7 +347,9 @@ export function verifyCandidateDocument({
   let examSession: string | null = null;
   let examYear: number | null = null;
 
-  if (kind === "paper") {
+  // Model papers verify as papers (exam type / sitting / scheme gates) even
+  // when they are published as important questions (SITTTR model papers).
+  if (kind === "paper" || materialType === "important_questions") {
     examType = suggestion.examType ?? candidate.hint.examType ?? null;
     if (!examType) {
       return {
@@ -572,7 +574,7 @@ export function verifyCandidateDocument({
   const examLabel = examType ? (EXAM_TYPE_LABELS[examType] ?? examType) : null;
 
   let baseTitle: string;
-  if (kind === "paper" && examType === "model") {
+  if ((kind === "paper" || materialType === "important_questions") && examType === "model") {
     const scope = `${candidate.fileName}\n${firstPage.slice(0, 500)}`;
     const hasSet1 = /\bset\s*[-–:]?\s*1\b/i.test(scope);
     const hasSet2 = /\bset\s*[-–:]?\s*2\b/i.test(`${candidate.fileName}\n${text.slice(0, 12000)}`);
@@ -607,7 +609,7 @@ export function verifyCandidateDocument({
       ? "Official SITTTR Kalamassery (DTE / SBTE Kerala) publication (immutable hash-verified mirror)."
       : `Source: ${sourceConfig.institution}.`;
   const description = (
-    kind === "paper"
+    kind === "paper" || materialType === "important_questions"
       ? examType === "model"
         ? `${revisionLabel} model question paper for ${subject.name} (${subject.code}), Semester ${semester.number}, ${branchText}.`
         : `SBTE Kerala ${examLabel?.toLowerCase()} diploma examination paper (${examSession}) for ${subject.name} (${subject.code}), Semester ${semester.number}, ${branchText} (${revisionLabel}).`

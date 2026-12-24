@@ -688,7 +688,10 @@ export function parseSitttrManifest(
         ? "syllabus"
         : group.documentType === "lab-manual"
           ? "lab_manual"
-          : "question_paper";
+          : // Official model papers are the board's curated important-question
+            // sets — they populate the Important Questions section (kind
+            // important_question) while still verifying via the paper path.
+            "important_questions";
     const typeLabel =
       group.documentType === "syllabus"
         ? "Syllabus"

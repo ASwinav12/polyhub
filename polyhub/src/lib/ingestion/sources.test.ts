@@ -284,6 +284,52 @@ describe("parseSitttrManifest — department aliases and shared scopes", () => {
     assert.equal(shared.hint.branchCode, null);
     assert.deepEqual([...(shared.hint.branchCodes ?? [])].sort(), ["EC", "EE"]);
   });
+
+  it("classifies SITTTR model question papers as important_questions (examType model)", () => {
+    const parsed = parseSitttrManifest(
+      {
+        revision: "2021",
+        documents: [
+          {
+            revision: "2021",
+            status: "published",
+            documentType: "model-question-paper",
+            courseCode: "3021",
+            department: "Mechanical Engineering",
+            bytes: 120_000,
+            sha256: "e".repeat(64),
+            pdfUrl: "https://raw.githubusercontent.com/nandurpm/poly-pmna-pdf-files/main/sitttr/revision-2021/model-question-papers/mechanical/3021.pdf",
+            sourceUrl: "https://sitttrkerala.ac.in/3021.pdf",
+          },
+        ],
+      },
+      "2021",
+      {
+        catalog: {
+          ...TEST_CATALOG,
+          subjects: [
+            {
+              id: "sub-3021",
+              code: "3021",
+              name: "Strength of Materials",
+              course_id: COURSE_ID,
+              branch_id: BRANCH_IDS.ME,
+              semester_id: SEM_IDS[3],
+              revision: "2021",
+            },
+          ],
+        },
+        courseId: COURSE_ID,
+        targetBranchCodes: new Set(["ME"]),
+        pdfRepoCommit: SHA,
+        indexUrl: "https://api.github.com/x",
+        minExpectedCandidates: 1,
+      },
+    );
+    assert.equal(parsed.candidates.length, 1);
+    assert.equal(parsed.candidates[0].hint.materialType, "important_questions");
+    assert.equal(parsed.candidates[0].hint.examType, "model");
+  });
 });
 
 describe("pinned raw manifest URLs + fallback commit pins", () => {
